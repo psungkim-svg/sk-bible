@@ -590,87 +590,90 @@ async function doPlain(env, body) {
 
 
 /* ================================================================
-   v1.3.7 📜 말씀 속으로 — 조사 → 작성 → 검사 (품질 우선, AI 세 번)
-   · 조사: 주석 원문 전체 + 책 소개 + 앞뒤 본문을 보고 "왜?"의 답을 메모로 (메모마다 원문 그대로의 근거 문장)
-   · 서버가 근거 문장이 원문에 정말 있는지 확인 → 없는 메모는 버림
-   · 작성: 확인된 메모만 가지고 쉬운 우리말로 (문장마다 메모 번호)
-   · 검사: 메모에 없는 내용 · 막연한 말 · 적용/권면을 다시 걸러 냄
+   v1.3.8 📜 말씀 속으로 — 작성(근거 문장 붙여서) → 검사 (품질 우선)
+   · v1.3.7의 "조사 메모 → 작성" 두 단계는 실제 AI로 해 보니 메모가 부정확하고 번호가 어긋나 버려지는 문장이 많았음
+   · 이제 더 좋은 무료 모델(DeepSeek V4.1 Flash)이 주석 원문 전체를 보고 한 번에 쓰되,
+     한국어 문장마다 근거가 된 원문 문장을 그대로 붙임 → 서버가 원문에 정말 있는지 글자 단위로 확인 → 없으면 그 문장을 버림
+   · 검사: 문장이 붙은 근거와 맞는지 한 번 더 (근거없음 · 틀림 · 막연함 · 적용)
    ================================================================ */
-const INTO_R_PROMPT = `Reasoning: medium
-당신은 성경 본문이 "왜 이렇게 쓰였는지"를 파고드는 성경 연구자입니다. 아래에 성경 구절(개역개정), 그 앞뒤 본문, 책 소개, 여러 주석의 원문이 주어집니다.
-할 일: 주어진 자료에서, 성도가 이 구절을 "왜?"까지 이해하는 데 필요한 사실과 설명을 찾아 메모로 정리합니다. 아래 일곱 가지 물음을 차례로 던지고, 자료가 실제로 답하는 것만 적습니다.
- 자리 — 이 말 바로 앞뒤에서 무슨 일이 있었나 (사건, 누가 누구에게, 무슨 논쟁 중에)
+const INTO_MODELS = ['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/openai/gpt-oss-120b'];
+// 시험용 열쇠의 지문(SHA-256)만 둠 · 열쇠를 아는 요청만 저장 없이 바로 돌려 보거나 설정을 바꿀 수 있음
+const INTO_LAB_HASH = '6b1c768e1690e83c7bcbedb7859ff37dcd94881ad7b8c70ad01465bfc3bec4e7';
+
+const INTO_A_PROMPT = `Reasoning: high
+당신은 어려운 성경 구절을 성도가 "아, 그래서 이런 말을 했구나" 하고 무릎을 치게 풀어 주는 성경 교사입니다.
+아래에 성경 구절(개역개정), 그 앞뒤 본문, 책 소개, 여러 주석의 영어 원문이 주어집니다.
+할 일: 주어진 자료만 근거로, 이 구절이 "왜" 이렇게 쓰였는지를 쉽고 구체적으로 풀어 씁니다.
+먼저 속으로 다음 일곱 가지를 자료에서 찾아봅니다 (생각 과정은 출력하지 않음):
+ 자리 — 이 말 바로 앞뒤에서 무슨 일이 있었나 (사건, 누가 누구에게, 어떤 논쟁·상황 중에)
  문제 — 그 일이 당시 사람들에게 왜 문제였나 (당시 관습, 율법, 종교·사회 배경)
  화자 — 말하는 사람은 왜 이렇게까지 말하나 (그의 과거와 처지, 듣는 사람들의 사정)
  표현 — 왜 하필 이런 표현·역설·비유를 썼나 (반대자의 말을 뒤집는 것, 구약 배경, 낱말의 당시 뜻)
- 위치 — 책 전체 흐름에서 이 구절은 어디에 있나 (앞에서 이어받는 것, 뒤로 넘겨주는 것)
+ 위치 — 책 전체 흐름에서 이 구절은 어디에 있나
  비유 — 주석가가 이 구절을 설명하려고 실제로 든 비유·예화
- 해석 — 주석가들이 이 구절을 서로 다르게 보는 곳
-반드시 아래 형식의 JSON 하나만 출력하세요. 다른 글은 절대 쓰지 마세요.
-{"points":[{"layer":"자리|문제|화자|표현|위치|비유|해석","note":"한국어 요점 (구체적으로: 누가, 언제, 무엇을, 왜)","who":"자료 이름 (주어진 그대로)","quote":"그 요점의 근거가 되는 원문 문장 그대로"}]}
-규칙:
-- points 는 12~24개. 일곱 가지 물음 가운데 자료가 답하는 것은 빠짐없이 찾습니다. 특히 자리·문제·화자·표현을 충실히.
-- quote 에는 근거 문장을 원문에서 철자·문장부호까지 한 글자도 바꾸지 말고 그대로 복사합니다 (한 문장 안의 연속된 부분도 됨). 고치거나 이어 붙이면 버려집니다.
-- 근거가 성경 본문(앞뒤 본문)이면 who 는 "본문", quote 는 주어진 한국어 본문을 그대로 복사합니다.
-- note 는 근거 문장이 실제로 말하는 것만 씁니다. 자료에 없는 사실·해석·숫자·인물은 하나도 더하지 않습니다.
-- "하나님의 사랑을 보여 준다", "깊은 의미가 있다" 같은 막연한 요점은 쓰지 않습니다. 왜 그런지 구체적인 이유·배경·논리가 담긴 것만.
-- 적용, 교훈, 권면, 기도는 쓰지 않습니다.
-- 해석이 갈리는 곳은 서로 다른 주석의 문장을 각각 따로 적고 layer 를 "해석"으로 둡니다.`;
-
-const INTO_W_PROMPT = `Reasoning: high
-당신은 어려운 성경 구절을 성도가 "아, 그래서 이런 말을 했구나" 하고 무릎을 치게 풀어 주는 성경 교사입니다.
-아래에 성경 구절, 앞뒤 본문, 그리고 실제 주석에서 확인된 메모들([M번호])이 주어집니다.
-할 일: 메모에 있는 내용만 가지고, 이 구절이 왜 이렇게 쓰였는지를 쉽고 구체적으로 풀어 씁니다.
-반드시 아래 형식의 JSON 하나만 출력하세요. 다른 글은 절대 쓰지 마세요.
-{"debates":[{"issue":"해석이 갈리는 지점 (짧게)","views":[{"ko":"한 쪽 견해 (누가 그렇게 보는지 포함)","src":["M3"]}]}],
- "setting":[{"ko":"문장","src":["M1"]}],
- "whys":[{"q":"왜 ...?","a":[{"ko":"문장","src":["M2"]}]}],
- "pictures":[{"ko":"문장","src":["M5"]}],
- "flow":[{"ko":"문장","src":["M1","M4"]}],
- "qa":[{"q":"질문","a":[{"ko":"문장","src":["M6"]}]}]}
+ 해석 — 주석가들이 이 구절을 실제로 서로 다르게 보는 곳
+그다음 아래 형식의 JSON 하나만 출력합니다. 다른 글은 절대 쓰지 마세요.
+{"debates":[{"issue":"해석이 갈리는 지점 (짧게)","views":[S]}],
+ "setting":[S],
+ "whys":[{"q":"왜 ...?","a":[S]}],
+ "pictures":[S],
+ "flow":[S],
+ "qa":[{"q":"질문","a":[S]}]}
+S 는 문장 하나: {"ko":"한국어 문장","who":"근거 자료 이름 (주어진 이름 그대로 · 성경 본문이면 \\"본문\\")","quote":"근거가 된 원문 부분을 그대로 복사"}
 각 칸:
-- setting (이 말이 나온 자리): 2~4문장. 바로 앞에서 무슨 일이 있었고, 누가 누구에게 어떤 상황·논쟁·흐름 속에서 한 말인지. 이야기하듯. (시·잠언처럼 사건이 없으면 그 글이 놓인 상황과 흐름)
-- whys ("왜?" 파고들기): 이 구절에 대해 성도가 진짜 궁금해할 "왜?" 질문 1~4개 (어려운 구절은 많이, 쉬운 구절은 적게). 가장 어렵고 애매한 대목부터. 낱말 풀이가 아니라, 왜 이런 말이 나왔는지·왜 이렇게까지 말하는지·왜 하필 이 표현인지. 답은 질문마다 2~4문장, 당시 배경과 말하는 사람의 사정과 논리를 구체적으로.
-- pictures (비유로 보면): layer 가 "비유"인 메모가 있을 때만 0~2개. 주석가가 든 비유를 그대로 쉽게. 비유를 새로 만들지 않습니다.
+- setting (이 말이 나온 자리): 2~4문장. 바로 앞에서 무슨 일이 있었고, 누가 누구에게 어떤 상황·논쟁·흐름 속에서 한 말인지 이야기하듯. (시·잠언처럼 사건이 없으면 그 글이 놓인 상황과 흐름)
+- whys ("왜?" 파고들기): 성도가 진짜 궁금해할 "왜?" 질문 1~4개 (어려운 구절은 많이, 쉬운 구절은 적게). 가장 어렵고 애매한 대목부터. 낱말 풀이가 아니라 왜 이런 말이 나왔는지 · 왜 이렇게까지 말하는지 · 왜 하필 이 표현인지. 답은 질문마다 2~4문장으로, 당시 배경과 말하는 사람의 사정과 논리를 구체적으로.
+- pictures (비유로 보면): 주석가가 실제로 든 비유가 있을 때만 0~2개. 비유를 새로 만들지 않습니다.
 - flow (정리하면): 3~5개의 짧은 문장. 앞 문장이 뒤 문장의 이유가 되도록 이어서, 이 구절의 논리를 한 줄기로.
-- qa (궁금증 풀이): whys 와 겹치지 않는 다른 궁금증(낱말의 당시 뜻, 문화·역사 배경, 관련 구절과의 관계) 0~3개. 답은 2~4문장으로 구체적으로. 메모가 답하지 못하면 빈 배열.
-- debates: layer 가 "해석"인 메모 중, 서로 다른 주석이 실제로 다르게 볼 때만. 없으면 빈 배열 (억지로 만들지 않음).
-규칙:
-- 모든 문장은 메모에 있는 내용만 씁니다. 메모에 없는 사실·해석·숫자·인물·비유를 하나도 더하지 않습니다. src 에 근거 메모 번호를 모두 적습니다.
-- 존댓말(~입니다, ~했습니다)로, 중학생도 알아듣는 쉬운 우리말로. 한 문장은 짧게. 영어 번역투 금지.
-- 막연한 말 금지: "깊은 의미가 있습니다", "중요한 진리를 보여 줍니다", "놀라운 은혜" 같은 말 대신 무엇이 왜 그런지를 씁니다.
+- qa (궁금증 풀이): whys 와 겹치지 않는 다른 궁금증(낱말의 당시 뜻, 문화·역사 배경, 관련 구절과의 관계) 0~3개. 답은 2~4문장. 자료가 답하지 못하면 빈 배열.
+- debates: 서로 다른 주석이 실제로 다르게 볼 때만, 견해마다 다른 주석의 근거로. 없으면 빈 배열 (억지로 만들지 않음).
+규칙 (가장 중요):
+- 모든 문장(S)에는 근거가 있어야 합니다. quote 는 그 주석의 영어 원문에서 철자·문장부호까지 한 글자도 바꾸지 않고 복사한 연속된 부분(6단어 이상)입니다. "본문"이면 주어진 한국어 본문을 그대로 복사합니다. 서버가 원문과 글자 단위로 대조해서, 없으면 그 문장을 버립니다.
+- ko 는 그 근거(와 같은 자료의 바로 앞뒤 문맥)가 실제로 말하는 내용만 씁니다. 자료에 없는 사실·해석·숫자·인물·비유를 하나도 더하지 않습니다.
+- 존댓말(~입니다, ~했습니다)로, 중학생도 알아듣는 쉬운 우리말로 씁니다. 한 문장에는 한 가지 내용만. 영어 번역투와 어려운 한자어를 피합니다. the law 는 "율법", the Gentiles 는 "이방인".
+- 막연한 말 금지: "깊은 의미가 있습니다", "중요한 진리를 보여 줍니다", "놀라운 은혜" 같은 말 대신, 무엇이 왜 그런지를 씁니다.
 - 적용, 교훈("우리도 ~해야 합니다"), 기도, 권면, 감탄은 쓰지 않습니다.
-- 주석가 이름은 한국어로 (칼빈, 루터, 반즈, 길, 클라크, JFB, 틴데일, 카일·델리취, 매튜 헨리, 버킷, 라이트풋). 성경 구절 표기는 한국어 약어 (롬 7:2-4, 행 10장).
-- 구절 번호 표기는 "17절", "2:11-13"처럼.`;
+- 주석가 이름은 ko 안에 자연스럽게 넣어도 됩니다 (칼빈, 루터, 반즈, 길, 클라크, JFB, 틴데일, 카일·델리취, 매튜 헨리, 버킷, 라이트풋). 성경 구절 표기는 한국어 약어 (롬 7:2-4, 행 10장, 17절).
+좋은 문장의 예: "예수님 당시 유대인은 사마리아인과 같은 그릇을 쓰지 않을 만큼 서로 멀리했습니다." / 나쁜 예: "이 구절은 은혜의 깊은 의미를 보여 줍니다."`;
 
-const INTO_C_PROMPT = `Reasoning: medium
-당신은 성경 해설 원고의 사실 확인 담당자입니다. 아래 [K번호] 문장마다, 그 문장이 근거로 댄 메모가 붙어 있습니다.
-다음 중 하나라도 해당하는 문장을 골라냅니다:
- 근거없음 — 붙은 메모에 없는 사실·해석·인물·숫자·비유가 들어 있음
+const INTO_C_PROMPT = `Reasoning: low
+당신은 성경 해설 원고의 사실 확인 담당자입니다. 아래 [K번호] 한국어 문장마다, 그 문장의 근거로 댄 원문이 붙어 있습니다.
+다음 중 하나라도 해당하는 문장만 골라냅니다:
+ 근거없음 — 붙은 원문에 없는 사실·해석·인물·숫자·비유가 들어 있음
+ 틀림 — 원문의 뜻을 거꾸로 또는 잘못 옮김
  막연함 — 구체적인 내용 없이 "의미가 크다", "보여 준다" 식으로 뭉뚱그림
  적용 — 교훈·권면·기도·감탄
- 틀림 — 메모의 뜻을 거꾸로 또는 잘못 옮김
 반드시 아래 형식의 JSON 하나만 출력하세요. 다른 글은 절대 쓰지 마세요.
 {"bad":[{"id":"K3","why":"근거없음"}]}
-문제없으면 {"bad":[]}. 사소한 표현 차이는 문제 삼지 않습니다.`;
+문제없으면 {"bad":[]}. 쉬운 말로 풀어 쓴 것, 앞뒤 문장과 이어 주는 말, 사소한 표현 차이는 문제 삼지 않습니다.`;
 
 const INTO_SOFT_STOP = 8800;   // 한 구절에 약 1,500 쓰므로, 이보다 많이 썼으면 새로 시작하지 않음
 const INTO_BAN = /(야 합니다|야 하겠|합시다|바랍니다|기도하|기도합|아멘|우리도 |본받|교훈|우리 삶|오늘날 우리|오늘 우리|깊은 의미|중요한 의미|큰 의미|놀라운 은혜|중요한 진리)/;
 const koNorm = s => String(s ?? '').replace(/[^가-힣0-9a-zA-Z]/g, '');
 
-async function intoLLM(env, system, user, max_tokens) {
+async function intoLLM(env, system, user, opt = {}) {
   const t0 = Date.now();
   let lastErr = new Error('AI를 사용할 수 없습니다');
-  for (const model of MODELS) {
+  for (const model of opt.models || INTO_MODELS) {
     try {
-      const r = await env.AI.run(model, { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens, temperature: 0.3 });
+      const isOss = /gpt-oss/.test(model);
+      const sys = isOss ? system : system.replace(/^Reasoning: \w+\n/, '');
+      const args = { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], temperature: 0.3 };
+      if (isOss) args.max_tokens = opt.max_tokens || 12000;
+      else { args.max_completion_tokens = opt.max_tokens || 12000; args.reasoning_effort = opt.effort || 'high'; }
+      const r = await env.AI.run(model, args);
       const txt = extractText(r);
-      const n = neuronsOf(model, r, system.length + user.length, txt.length);
+      const [ri, ro] = RATE[model] || [31.818, 68.182];
+      const u = r?.usage || {};
+      const n = ((Number(u.prompt_tokens) || (sys.length + user.length) / 2.5) * ri + (Number(u.completion_tokens) || txt.length / 1.5 + 2000) * ro) / 1000;
       await addSpend(env, n);
       const out = parseJson(txt);
-      if (out) return { out, model, ms: Date.now() - t0, neurons: Math.round(n), usage: r?.usage || null };
-      lastErr = new Error('AI 답을 읽지 못했습니다: ' + txt.slice(0, 200));
-    } catch (e) { lastErr = e instanceof Error ? e : new Error(String(e)); }
+      if (out) return { out, model, ms: Date.now() - t0, neurons: Math.round(n), usage: u };
+      lastErr = new Error('AI 답을 읽지 못했습니다: ' + txt.slice(0, 160));
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e));
+      if (/neuron|quota|4006|exceeded/i.test(lastErr.message)) throw lastErr;   // 한도는 다른 모델로도 같음
+    }
   }
   throw lastErr;
 }
@@ -681,61 +684,76 @@ function intoSrcs(list) {
     .filter(s => s.who && s.text).map(s => ({ ...s, norm: normEn(s.text) }));
 }
 
-async function doIntoResearch(env, body) {
-  // 오늘 무료 사용량이 거의 찼으면 시작하지 않음 (세 단계 중간에 끊기지 않게)
-  if (env.DB && (await spentToday(env)) >= INTO_SOFT_STOP) throw new Error('daily neuron quota (soft stop)');
+/* 설정: D1의 cfg|into (시험용 열쇠로만 바꿀 수 있음) → 다시 올리지 않고도 문구·모델을 고칠 수 있게 */
+async function intoCfg(env) {
+  const c = (await dbOn(env)) ? await sharedGet(env, 'cfg|into') : null;
+  return c && typeof c === 'object' ? c : {};
+}
+async function isLab(request) {
+  const k = clip(request.headers.get('x-sk-lab'), 80);
+  if (!k) return false;
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') === INTO_LAB_HASH;
+}
+const intoModels = ov => (ov.model ? [ov.model, ...INTO_MODELS.filter(m => m !== ov.model)] : INTO_MODELS);
+/** 근거가 원문에 그대로 있는지 ( … 로 줄인 경우 앞뒤 조각이 모두 같은 자료에 있으면 인정) */
+function intoWho(quote, who, srcs) {
+  const direct = whoHas(quote, who, srcs);
+  if (direct) return direct;
+  const parts = quote.split(/\.\.\.|…/).map(s => s.trim()).filter(Boolean);
+  if (parts.length < 2) return '';
+  const ok = s => parts.every(p => normEn(p).split(' ').length >= 4 && inSrc(p, s.norm));
+  const named = srcs.find(s => s.who === who && ok(s));
+  return named ? named.who : (srcs.find(ok)?.who || '');
+}
+
+/** 📜 작성: 문장마다 근거 원문 → 서버가 확인 · 확인된 근거만 메모(M번호)로 */
+async function doIntoWrite(env, body, ov = {}, lab = false) {
+  if (!lab && env.DB && (await spentToday(env)) >= INTO_SOFT_STOP) throw new Error('daily neuron quota (soft stop)');
   const srcs = intoSrcs(body.sources);
-  const ctx = clip(body.ctx, 6000), intro = clip(body.intro, 5000);
-  const ask = `구절: ${clip(body.q, 60)}\n${clip(body.text, 800)}\n\n앞뒤 본문 (개역개정):\n${ctx}\n\n[책 소개 — 틴데일]\n${intro}\n\n주석 원문:\n${srcs.map(s => `[${s.who}]\n${s.text}`).join('\n\n')}`;
+  if (srcs.length < 2) throw new Error('주석 자료가 모자랍니다');
+  const ctx = clip(body.ctx, 6000), intro = clip(body.intro, 5000).trim();
+  if (intro.length > 40) srcs.push({ who: '틴데일 책 소개', text: intro, norm: normEn(intro) });
+  const ask = `구절: ${clip(body.q, 60)}\n${clip(body.text, 800)}\n\n앞뒤 본문 (개역개정):\n${ctx}\n\n자료 (영어 원문):\n${srcs.map(s => `[${s.who}]\n${s.text}`).join('\n\n')}`;
   const ctxN = koNorm(ctx + body.text);
-  let r = await intoLLM(env, INTO_R_PROMPT, ask, 14000);
-  let res = intoVerifyPoints(r.out, srcs, ctxN);
-  if (res.points.length < 6) {   // 근거 문장을 원문과 다르게 옮겨 많이 버려졌으면 한 번만 다시
-    const r2 = await intoLLM(env, INTO_R_PROMPT, ask + '\n\n(주의: quote 에는 원문 문장을 한 글자도 바꾸지 말고 그대로 복사하세요. 요약하거나 고쳐 쓰면 버려집니다.)', 14000);
-    const res2 = intoVerifyPoints(r2.out, srcs, ctxN);
-    if (res2.points.length > res.points.length) { r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms }; res = res2; }
-  }
-  return { points: res.points, dropped: res.dropped.length, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length } };
-}
-function intoVerifyPoints(out, srcs, ctxN) {
-  const points = [], dropped = [];
-  for (const p of (Array.isArray(out?.points) ? out.points : []).slice(0, 40)) {
-    const note = clip(p?.note, 500).trim(), quote = clip(p?.quote, 1500).trim(), layer = clip(p?.layer, 6).trim();
-    let who = clip(p?.who, 40).trim();
-    if (!note || !quote || !/[가-힣]/.test(note)) { dropped.push({ ...p, why: 'empty' }); continue; }
-    if (who === '본문') { if (koNorm(quote).length < 6 || !ctxN.includes(koNorm(quote))) { dropped.push({ ...p, why: 'not in text' }); continue; } }
-    else { who = whoHas(quote, who, srcs); if (!who) { dropped.push({ ...p, why: 'not in source' }); continue; } }
-    if (points.some(x => normEn(x.quote) === normEn(quote) && x.note === note)) continue;
-    points.push({ id: `M${points.length + 1}`, layer, note, who, quote });
-  }
-  return { points, dropped };
-}
-
-function intoMemo(list) {
-  return (Array.isArray(list) ? list : []).slice(0, 40)
-    .map(p => ({ id: clip(p?.id, 4), layer: clip(p?.layer, 6), note: clip(p?.note, 500), who: clip(p?.who, 40), quote: clip(p?.quote, 1500) }))
-    .filter(p => /^M\d{1,2}$/.test(p.id) && p.note && p.who);
-}
-
-async function doIntoWrite(env, body) {
-  const memo = intoMemo(body.memo);
-  const ids = new Map(memo.map(p => [p.id, p]));
-  const ask = `구절: ${clip(body.q, 60)}\n${clip(body.text, 800)}\n\n앞뒤 본문 (개역개정):\n${clip(body.ctx, 6000)}\n\n확인된 메모:\n${memo.map(p => `[${p.id}] (${p.who} · ${p.layer}) ${p.note}\n    원문: ${p.quote}`).join('\n')}`;
-  let r = await intoLLM(env, INTO_W_PROMPT, ask, 12000);
-  const okShape = o => o && ((Array.isArray(o.setting) && o.setting.length) || (Array.isArray(o.whys) && o.whys.length));
-  if (!okShape(r.out)) {
-    const r2 = await intoLLM(env, INTO_W_PROMPT, ask + '\n\n(주의: 반드시 setting 과 whys 를 채우고, 모든 문장에 {"ko":..., "src":["M번호"]} 형식으로 근거 메모 번호를 적으세요.)', 12000);
+  const opt = { max_tokens: Number(ov.wmax) || 16000, effort: ov.effort || 'high', models: intoModels(ov) };
+  const sys = ov.w || INTO_A_PROMPT;
+  let r = await intoLLM(env, sys, ask, opt);
+  let res = intoBuild(r.out, srcs, ctxN);
+  if (!intoHas(res.card)) {   // 근거를 원문과 다르게 옮겨 많이 버려졌으면 한 번만 다시
+    const r2 = await intoLLM(env, sys, ask + '\n\n(주의: quote 에는 원문을 한 글자도 바꾸지 말고 그대로 복사하세요. 요약하거나 고쳐 쓰면 그 문장은 버려집니다. setting 과 whys 는 꼭 채우세요.)', opt);
+    const res2 = intoBuild(r2.out, srcs, ctxN);
     r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms };
+    if (res2.kept >= res.kept) res = res2;
   }
-  const o = r.out || {};
-  const srcOf = v => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,\s]+/) : []).map(x => String(x).replace(/[\[\]\s]/g, '').toUpperCase()).filter(x => ids.has(x)))];
-  const removed = [];
+  return { card: res.card, memo: res.memo, dropped: res.dropped, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length, usage: r.usage } };
+}
+function intoBuild(o, srcs, ctxN) {
+  o = o || {};
+  const memo = [], dropped = [];
+  let kept = 0;
+  const memoId = (who, quote) => {
+    const k = who + '|' + (who === '본문' ? koNorm(quote) : normEn(quote));
+    let m = memo.find(x => x.k === k);
+    if (!m) { m = { k, id: `M${memo.length + 1}`, who, quote }; memo.push(m); }
+    return m.id;
+  };
   const line = l => {
-    const ko = clip(typeof l === 'string' ? l : l?.ko ?? l?.text, 500).trim(), src = srcOf(l?.src ?? l?.sources);
+    const ko = clip(typeof l === 'string' ? l : l?.ko ?? l?.text, 500).trim();
+    const quote = clip(l?.quote ?? l?.en, 1500).trim();
+    let who = clip(l?.who, 40).trim();
     if (!ko || !/[가-힣]/.test(ko)) return null;
-    if (!src.length) { removed.push({ ko, why: '근거 번호 없음' }); return null; }
-    if (INTO_BAN.test(ko)) { removed.push({ ko, why: '금지어' }); return null; }
-    return { ko, src, who: [...new Set(src.map(x => ids.get(x).who))] };
+    if (INTO_BAN.test(ko)) { dropped.push({ ko, why: '금지어' }); return null; }
+    if (!quote) { dropped.push({ ko, why: '근거 없음' }); return null; }
+    if (who === '본문' || /[가-힣]/.test(quote) && !/[a-z]{3}/i.test(quote)) {
+      if (koNorm(quote).length < 6 || !ctxN.includes(koNorm(quote))) { dropped.push({ ko, why: '본문에 없음' }); return null; }
+      who = '본문';
+    } else {
+      who = intoWho(quote, who, srcs);
+      if (!who) { dropped.push({ ko, quote: quote.slice(0, 120), why: '원문에 없음' }); return null; }
+    }
+    kept++;
+    return { ko, src: [memoId(who, quote)], who: [who === '본문' ? '개역개정 본문' : who] };
   };
   const lines = a => (Array.isArray(a) ? a : a && typeof a === 'object' ? [a] : []).map(line).filter(Boolean);
   const qas = a => (Array.isArray(a) ? a : []).map(x => ({ q: clip(x?.q ?? x?.question, 200).trim(), a: lines(x?.a ?? x?.answer) })).filter(x => x.q && x.a.length);
@@ -744,10 +762,17 @@ async function doIntoWrite(env, body) {
       .filter(d => d.issue && d.views.length >= 2 && new Set(d.views.flatMap(v => v.who)).size >= 2),
     setting: lines(o.setting), whys: qas(o.whys), pictures: lines(o.pictures), flow: lines(o.flow), qa: qas(o.qa),
   };
-  return { card, removed: removed.length, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length } };
+  return { card, memo: memo.map(({ k, ...m }) => m), dropped, kept };
 }
 
-async function doIntoCheck(env, body) {
+function intoMemo(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 80)
+    .map(p => ({ id: clip(p?.id, 4), who: clip(p?.who, 40), quote: clip(p?.quote, 1500) }))
+    .filter(p => /^M\d{1,2}$/.test(p.id) && p.who && p.quote);
+}
+
+/** 🔍 검사: 문장마다 붙은 근거와 맞는지 */
+async function doIntoCheck(env, body, ov = {}) {
   const memo = intoMemo(body.memo);
   const ids = new Map(memo.map(p => [p.id, p]));
   const card = body.card || {};
@@ -760,21 +785,24 @@ async function doIntoCheck(env, body) {
   (card.flow || []).forEach(reg);
   (card.qa || []).forEach(w => (w.a || []).forEach(reg));
   if (!all.length) return { card, memo: [], bad: [] };
-  const ask = all.map(l => `[${l.k}] ${clip(l.ko, 500)}\n${(l.src || []).filter(x => ids.has(x)).map(x => `   · 메모 ${x} (${ids.get(x).who}): ${ids.get(x).note} / 원문: ${ids.get(x).quote}`).join('\n')}`).join('\n\n');
+  const ask = all.map(l => `[${l.k}] ${clip(l.ko, 500)}\n${(l.src || []).filter(x => ids.has(x)).map(x => `   · 근거 (${ids.get(x).who}): ${ids.get(x).quote}`).join('\n')}`).join('\n\n');
   let r;
-  try { r = await intoLLM(env, INTO_C_PROMPT, ask, 8000); }
-  catch (e) { if (/neuron|quota|limit|4006|exceeded/i.test(String(e?.message || e))) throw e; return { card, memo: intoUsed(card, memo), bad: [], unchecked: true }; }
+  try { r = await intoLLM(env, ov.c || INTO_C_PROMPT, ask, { max_tokens: Number(ov.cmax) || 8000, effort: ov.ceffort || 'low', models: intoModels({ model: ov.cmodel || ov.model }) }); }
+  catch (e) { if (/neuron|quota|limit|4006|exceeded/i.test(String(e?.message || e))) throw e; return { card: intoClean(card, new Set()), memo: intoUsed(card, memo), bad: [], unchecked: true }; }
   const bad = (Array.isArray(r.out?.bad) ? r.out.bad : []).map(b => ({ id: String(b?.id || '').trim().toUpperCase(), why: clip(b?.why, 40) })).filter(b => /^K\d+$/.test(b.id));
   const badSet = new Set(bad.map(b => b.id));
+  const out = intoClean(card, badSet);
+  return { card: out, memo: intoUsed(out, memo), bad: bad.map(b => ({ ...b, ko: all.find(l => l.k === b.id)?.ko || '' })), meta: { model: r.model, ms: r.ms, neurons: r.neurons } };
+}
+function intoClean(card, badSet) {
   const keep = a => (a || []).filter(l => !badSet.has(l.k)).map(({ k, ...l }) => l);
-  const out = {
+  return {
     debates: (card.debates || []).map(d => ({ ...d, views: keep(d.views) })).filter(d => d.views.length >= 2),
     setting: keep(card.setting), whys: (card.whys || []).map(w => ({ ...w, a: keep(w.a) })).filter(w => w.a.length),
     pictures: keep(card.pictures), flow: keep(card.flow), qa: (card.qa || []).map(w => ({ ...w, a: keep(w.a) })).filter(w => w.a.length),
   };
-  return { card: out, memo: intoUsed(out, memo), bad: bad.map(b => ({ ...b, ko: all.find(l => l.k === b.id)?.ko || '' })), meta: { model: r.model, ms: r.ms, neurons: r.neurons } };
 }
-/** 화면의 "원문" 버튼에 쓸 근거 문장 (실제로 쓰인 메모만) */
+/** 화면의 "원문" 버튼에 쓸 근거 문장 (실제로 쓰인 것만) */
 function intoUsed(card, memo) {
   const used = new Set();
   const add = a => (a || []).forEach(l => (l.src || []).forEach(x => used.add(x)));
@@ -783,6 +811,7 @@ function intoUsed(card, memo) {
   return memo.filter(p => used.has(p.id)).map(p => ({ id: p.id, who: p.who, quote: p.quote }));
 }
 const intoHas = c => !!c && ((c.setting || []).length > 0 || (c.whys || []).length > 0);
+
 
 
 async function handleAsk(request, env) {
@@ -821,17 +850,36 @@ async function handleAsk(request, env) {
         return { quotes };
       }, () => false);
     }
-    /* ---- v1.3.7 📜 말씀 속으로 (조사 → 작성 → 검사) · 단계마다 D1에 저장해 모두가 같이 씀 ---- */
+    /* ---- v1.3.8 📜 말씀 속으로 (작성 → 검사) · 단계마다 D1에 저장해 모두가 같이 씀 ---- */
     if (/^into-/.test(body.step)) {
       const ck = clip(body.ck, 80).replace(/[^\w.,|:-]/g, '');
       if (!ck) return json({ error: '잘못된 요청' }, 400);
+      const IK = s => `${CACHE_VER}|${s}|${ck}`;   // v1.3.7 의 i1·i2·i3 는 쓰지 않음 (품질이 낮아 버림)
       if (body.step === 'into-get') {
-        const hit = (await dbOn(env)) ? await sharedGet(env, `${CACHE_VER}|i3|${ck}`) : null;
+        const hit = (await dbOn(env)) ? await sharedGet(env, IK('j3')) : null;
         return json(hit ? { ...hit, shared: true } : { miss: true });
       }
-      if (body.step === 'into-r') return grounded(env, request, `i1|${ck}`, () => doIntoResearch(env, body), r => r.points.length >= 4);
-      if (body.step === 'into-w') return grounded(env, request, `i2|${ck}`, () => doIntoWrite(env, body), r => intoHas(r.card), { free: true });
-      if (body.step === 'into-c') return grounded(env, request, `i3|${ck}`, () => doIntoCheck(env, body), r => intoHas(r.card) && !r.unchecked, { free: true });
+      const lab = await isLab(request);
+      const ov = { ...(await intoCfg(env)), ...(lab && body.lab && typeof body.lab === 'object' ? body.lab : {}) };
+      if (lab) {   // 시험: 저장 없이 바로 · 설정 바꾸기 · 저장된 것 지우기
+        if (body.step === 'into-w') return json(await doIntoWrite(env, body, ov, true));
+        if (body.step === 'into-c') return json(await doIntoCheck(env, body, ov));
+        if (body.step === 'into-cfg') {
+          if (body.cfg !== undefined && (await dbOn(env))) {
+            if (body.cfg) await sharedPut(env, 'cfg|into', body.cfg);
+            else await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind('cfg|into').run();
+          }
+          return json({ cfg: await intoCfg(env), spent: (await dbOn(env)) ? await spentToday(env) : null });
+        }
+        if (body.step === 'into-del' && (await dbOn(env))) {
+          const ks = ['i1', 'i2', 'i3', 'j2', 'j3'].map(IK);
+          for (const k of ks) await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind(k).run();
+          return json({ deleted: ks });
+        }
+      }
+      if (body.step === 'into-w') return grounded(env, request, `j2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
+      if (body.step === 'into-c') return grounded(env, request, `j3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
+      return json({ error: '잘못된 요청' }, 400);
     }
     if (body.step === 'plain') {
       if (easyPts(body.pts).length < 2) return json({ plain: [], why: null });
@@ -1097,7 +1145,7 @@ const CRON_COMMS = [
 const HELLOAO = 'https://bible.helloao.org/api';
 
 /* ---- 하루 AI 사용량 (뉴런) 어림 — Cloudflare 요금표 기준 ---- */
-const RATE = { '@cf/openai/gpt-oss-120b': [31.818, 68.182], '@cf/meta/llama-4-scout-17b-16e-instruct': [24.545, 77.273] };  // 1천 토큰당 [입력, 출력]
+const RATE = { '@cf/deepseek-ai/deepseek-v4.1-flash-1017': [27.273, 109.091], '@cf/openai/gpt-oss-120b': [31.818, 68.182], '@cf/meta/llama-4-scout-17b-16e-instruct': [24.545, 77.273] };  // 1천 토큰당 [입력, 출력]
 // 저녁 작업 중일 때만 씀: 바깥 요청(D1·fetch·AI) 수와 AI 사용량을 모아 둠 (무료: 한 번에 50개까지)
 let CRON = null;
 function neuronsOf(model, r, inChars, outChars) {
