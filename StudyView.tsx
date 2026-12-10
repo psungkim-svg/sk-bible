@@ -3,10 +3,11 @@ import { BibleData } from './bible';
 import { goTo } from './store';
 import { parseRef } from './bible';
 import {
-  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, askTerm, runDeepVerse, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, COMMENTARY_SHORT, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
+  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, runDeepVerse, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, COMMENTARY_SHORT, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
   XRef, xrefLabel, XREF_MB, xrefReady, xrefText,
 } from './study';
 import { PtList } from './Pt';
+import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
 import { useBackClose } from './utils';
 import { Chev } from './ToolIcons';
@@ -205,7 +206,7 @@ export function useDeep(ns: string, key: string, run: (s: AbortSignal, on: (p: D
 }
 
 /** v1.12 📖 쉽게 정리 — 아래 주석 문장(원문 확인됨)만 가지고 3~5문장 · 문장마다 출처 (출처 없는 문장은 서버에서 버림) */
-const shortWho = (w: string) => w.replace(/\s*(주석|스터디 노트)$/, '');
+const shortWho = (w: string) => w.replace(/^교부들의 해설.*$/, '교부들').replace(/\s*(주석|스터디 노트|노트|성경 주)$/, '');
 export function EasySummary({ kind, ekey, label, ai }: { kind: 'c' | 'v'; ekey: string; label: string; ai: VerseAi }) {
   const [st, setSt] = useState<{ v?: EasyAi; state: 'loading' | 'idle' | 'error'; err?: string }>(() => {
     const hit = cacheGet<EasyAi>(NS.easy, ekey);
@@ -315,7 +316,7 @@ export function realDebates(ds: GDebate[] | undefined): GDebate[] {
 }
 
 /** ⚖️ 해석이 갈리는 곳 — 있으면 해설 맨 위에 (중요하니까) */
-export function DebateBox({ debates }: { debates: GDebate[] }) {
+export function DebateBox({ debates, noOrig }: { debates: GDebate[]; noOrig?: boolean }) {
   if (!debates.length) return null;
   return (
     <div className="debate-top">
@@ -323,7 +324,7 @@ export function DebateBox({ debates }: { debates: GDebate[] }) {
       {debates.map((d, i) => (
         <div key={i} className="debate-item">
           <div className="deep-issue">{d.issue}</div>
-          <PtList pts={d.views} />
+          {noOrig ? <ul className="pt-list">{d.views.map((x, j) => <li key={j} className="pt"><span className="pt-ko">{x.ko}</span> <span className="easy-src">{x.who}</span></li>)}</ul> : <PtList pts={d.views} />}
         </div>
       ))}
     </div>
@@ -386,42 +387,35 @@ function QaItem({ x }: { x: GQa }) {
   );
 }
 
-/* 💡 해설 탭 순서: (⚖️ 해석이 갈리는 곳이 있으면 맨 위) ① 쉬운 풀이 → ③ 궁금증 풀이(접힘) → ④ 이 구절에 대해 묻기 → ⑤ 번역 비교(버튼) → ⑥ 더 알아보기(버튼: 주석가별 · 출처)
-   (② 왜 중요한가는 6단계에서) */
+/* 💡 해설 탭 순서 (v1.3.7): (⚖️ 해석이 갈리는 곳이 있으면 맨 위) → 📜 말씀 속으로 → ❓ 궁금증 풀이(접힘) → 💬 묻기 → 📖 번역 비교(버튼) → 🔎 더 알아보기(버튼: 주석가별 · 출처)
+   ⚖️ · 📜 · ❓ 는 한 번에 만듦 (주석 10가지 → 조사 → 작성 → 검사). 🔎 주석가별은 버튼을 열 때만 만듦 (무료 한도 아끼기) */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
   void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
-  const { val, prog, state, err, update, again } = useDeep(NS.verse, key, (s, on) => runDeepVerse(data, book, chapter, verses, s, on));
-  const ai = prog ? prog.ai : val;
-  const busy = state === 'loading';
-  const failed = prog ? prog.comm.filter(c => c.state === 'fail').length + (prog.qa === 'fail' ? 1 : 0) : 0;
-  const debates = ai ? realDebates(ai.debates) : [];
-  const empty = !busy && ai && !ai.comm.length && !ai.qa.length && !debates.length;
-  const commWait = prog ? prog.comm.filter(c => c.state === 'wait').map(c => c.who) : [];
-  const waitText = !prog ? '준비 중…' : prog.collecting && commWait.length === prog.comm.length ? '주석 자료를 모으는 중…' : commWait.length ? `${commWait.join(' · ')} 번역 중…` : '정리 중…';
+  const into = useAi<IntoAi>(NS.into, key, 400, (s, ph) => askInto(data, book, chapter, verses, s, ph));
+  const card = into.val?.card;
+  const memo = into.val?.memo || [];
+  const debates = card ? realDebates(card.debates.map(d => ({ issue: d.issue, views: d.views.map(x => ({ who: x.who.map(shortWho).join(' · '), ko: x.ko, en: quotesOf([x], memo).map(q => q.quote).join(' ') })) }))) : [];
   return (
     <>
       <div className="ai-card deep ex-main">
-        {state === 'error' && !val && <div className="ai-err">⚠️ {err} <button className="link-btn" onClick={again}>다시 시도</button></div>}
-        {busy && <Waiting text={waitText} />}
         {/* ⚖️ 해석이 갈리는 곳 — 있으면 맨 위 */}
-        {!busy && <DebateBox debates={debates} />}
-        {/* ① 쉬운 풀이 */}
-        {ai && !busy && !prog && <PlainBox ekey={key} label={passageLabel(book, chapter, verses)} ai={ai} />}
-        {/* ③ 궁금증 풀이 */}
-        {ai && ai.qa.length > 0 && (
+        <DebateBox debates={debates} noOrig />
+        {/* 📜 말씀 속으로 */}
+        <IntoBox st={into} />
+        {/* ❓ 궁금증 풀이 */}
+        {card && card.qa.length > 0 && (
           <>
             <div className="ai-sec">❓ 궁금증 풀이</div>
-            {ai.qa.map((x, i) => <QaItem key={i} x={x} />)}
+            {card.qa.map((x, i) => <IntoQaItem key={i} x={x} memo={memo} />)}
           </>
         )}
-        {empty && <p className="desc">이 구절을 다룬 주석이 없습니다 · 📘 장 깊은 해설을 보세요</p>}
       </div>
 
-      {/* ④ 이 구절에 대해 묻기 */}
-      {val && !busy && <AskMore data={data} book={book} chapter={chapter} verses={verses} ai={val} update={update} />}
+      {/* 💬 이 구절에 대해 묻기 */}
+      <AskMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
 
-      {/* ⑤ 번역 비교 */}
+      {/* 📖 번역 비교 */}
       <Fold title="📖 번역 비교" note="개역개정 · 새번역 · BSB">
         <div className="orig-kor">
           <TrRow name="개역개정" verses={verses} texts={kor} />
@@ -429,31 +423,138 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
         </div>
       </Fold>
 
-      {/* ⑥ 더 알아보기 */}
+      {/* 🔎 더 알아보기 — 열 때 만듦 */}
       <Fold title="🔎 더 알아보기" note="주석가별 해설 · 출처">
-        {ai && ai.comm.length > 0 && (
-          <>
-            <div className="ai-sec">📚 주석가들은 이렇게 봅니다</div>
-            {ai.comm.map((c, i) => (
-              <div key={i} className="deep-box"><div className="deep-who">{c.who}</div><PtList pts={c.pts} /></div>
-            ))}
-          </>
-        )}
-        {busy && commWait.length > 0 && <Waiting text={waitText} />}
-        {ai && (failed > 0 || (!prog && val?.partial)) && <div className="ai-err">일부 실패 · ↻ 다시 해설</div>}
-        {ai && (
-          <div className="ai-foot">
-            {busy ? <span className="muted">{val && !prog ? '다시 받는 중…' : '받는 중…'}</span> : <button onClick={again}>↻ 다시 해설</button>}
-          </div>
-        )}
-        <p className="desc small src-line">{COMMENTARY_SHORT}</p>
+        <DeepMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
       </Fold>
     </>
   );
 }
 
+/** 🔎 더 알아보기: 주석가들은 이렇게 봅니다 (주석 원문에서 고른 문장 + 번역) */
+function DeepMore({ data, book, chapter, verses, vkey }: { data: BibleData; book: number; chapter: number; verses: number[]; vkey: string }) {
+  const { val, prog, state, err, again } = useDeep(NS.verse, vkey, (s, on) => runDeepVerse(data, book, chapter, verses, s, on, false));
+  const ai = prog ? prog.ai : val;
+  const busy = state === 'loading';
+  const failed = prog ? prog.comm.filter(c => c.state === 'fail').length : 0;
+  const commWait = prog ? prog.comm.filter(c => c.state === 'wait').map(c => c.who) : [];
+  const waitText = !prog ? '준비 중…' : prog.collecting && commWait.length === prog.comm.length ? '주석 자료를 모으는 중…' : commWait.length ? `${commWait.join(' · ')} 번역 중…` : '정리 중…';
+  return (
+    <>
+      {state === 'error' && !val && <div className="ai-err">⚠️ {err} <button className="link-btn" onClick={again}>다시 시도</button></div>}
+      {ai && ai.comm.length > 0 && (
+        <>
+          <div className="ai-sec">📚 주석가들은 이렇게 봅니다</div>
+          {ai.comm.map((c, i) => (
+            <div key={i} className="deep-box"><div className="deep-who">{c.who}</div><PtList pts={c.pts} /></div>
+          ))}
+        </>
+      )}
+      {busy && <Waiting text={waitText} />}
+      {!busy && ai && !ai.comm.length && <p className="desc">이 구절을 다룬 주석 문장이 없습니다 · 📘 장 깊은 해설을 보세요</p>}
+      {ai && (failed > 0 || (!prog && val?.partial)) && <div className="ai-err">일부 실패 · ↻ 다시 해설</div>}
+      {ai && (
+        <div className="ai-foot">
+          {busy ? <span className="muted">{val && !prog ? '다시 받는 중…' : '받는 중…'}</span> : <button onClick={again}>↻ 다시 해설</button>}
+        </div>
+      )}
+      <p className="desc small src-line">{COMMENTARY_SHORT}</p>
+    </>
+  );
+}
+
+/* ---------- 📜 말씀 속으로 ---------- */
+function quotesOf(ls: IntoLine[], memo: IntoMemo[]): IntoMemo[] {
+  const ids = [...new Set(ls.flatMap(l => l.src || []))];
+  return ids.map(id => memo.find(m => m.id === id)).filter((m): m is IntoMemo => !!m);
+}
+const MemoCtx = createContext<IntoMemo[]>([]);
+/** 한 덩어리(문단) — 문장들 + 출처 이름 + "원문"(근거가 된 주석 영어 문장) */
+function IntoPara({ ls, className }: { ls: IntoLine[]; className?: string }) {
+  const memo = useContext(MemoCtx);
+  const always = useStore(s => s.settings.showOrig);
+  const [open, setOpen] = useState(false);
+  if (!ls.length) return null;
+  const who = [...new Set(ls.flatMap(l => l.who))].map(shortWho).join(' · ');
+  const qs = quotesOf(ls, memo);
+  const show = always || open;
+  return (
+    <div className={'into-p ' + (className || '')}>
+      {ls.map(l => l.ko).join(' ')} <span className="easy-src">{who}</span>
+      {!always && qs.length > 0 && <button className={'pt-orig-btn' + (open ? ' on' : '')} onClick={() => setOpen(o => !o)} aria-label="근거가 된 주석 원문 보기">원문</button>}
+      {show && qs.length > 0 && <div className="into-orig" lang="en">{qs.map(q => <p key={q.id}><b>{shortWho(q.who)}</b> {q.quote}</p>)}</div>}
+    </div>
+  );
+}
+function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase: string; again: () => void } }) {
+  const v = st.val;
+  const c = v?.card;
+  return (
+    <div className="easy-box into-box">
+      <div className="easy-h">📜 말씀 속으로 <span className="ai-note">주석 10가지 바탕</span></div>
+      {st.state === 'loading' && !c && (
+        <>
+          <Waiting text={st.phase || '준비 중…'} />
+          <p className="desc small muted into-wait-note">처음 여는 구절은 1~2분 걸립니다 · 한 번 만들면 다음부터 바로 나옵니다</p>
+        </>
+      )}
+      {st.state === 'error' && !c && <div className="ai-err">⚠️ {st.err} <button className="link-btn" onClick={st.again}>다시 시도</button></div>}
+      {c && (
+        <MemoCtx.Provider value={v!.memo || []}>
+          {c.setting.length > 0 && (
+            <div className="into-sec">
+              <div className="into-h">이 말이 나온 자리</div>
+              <IntoPara ls={c.setting} />
+            </div>
+          )}
+          {c.whys.length > 0 && (
+            <div className="into-sec">
+              <div className="into-h">"왜?" 파고들기</div>
+              {c.whys.map((w, i) => (
+                <div key={i} className="into-why">
+                  <div className="into-q">{w.q}</div>
+                  <IntoPara ls={w.a} />
+                </div>
+              ))}
+            </div>
+          )}
+          {c.pictures.length > 0 && (
+            <div className="into-sec">
+              <div className="into-h">비유로 보면</div>
+              {c.pictures.map((l, i) => <IntoPara key={i} ls={[l]} className="into-pic" />)}
+            </div>
+          )}
+          {c.flow.length > 0 && (
+            <div className="into-sec">
+              <div className="into-h">정리하면</div>
+              <ol className="into-flow">
+                {c.flow.map((l, i) => <li key={i}><IntoPara ls={[l]} /></li>)}
+              </ol>
+            </div>
+          )}
+          <p className="desc small src-line">{INTO_SHORT}</p>
+        </MemoCtx.Provider>
+      )}
+    </div>
+  );
+}
+/** ❓ 궁금증 풀이 — 질문만 보이고, 누르면 답이 펼쳐짐 */
+function IntoQaItem({ x, memo }: { x: IntoQa; memo: IntoMemo[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={'qa-item' + (open ? ' open' : '')}>
+      <button className="qa-q" onClick={() => setOpen(o => !o)}><Chev open={open} /><span>{x.q}</span></button>
+      {open && <div className="qa-a"><MemoCtx.Provider value={memo}><IntoPara ls={x.a} /></MemoCtx.Provider></div>}
+    </div>
+  );
+}
+
 /** 💬 이 구절에 대해 묻기 — AI가 답을 쓰지 않고, 주석 원문에서 답이 되는 문장을 찾아 번역 */
-function AskMore({ data, book, chapter, verses, ai, update }: { data: BibleData; book: number; chapter: number; verses: number[]; ai: VerseAi; update: (v: VerseAi) => void }) {
+function AskMore({ data, book, chapter, verses, vkey }: { data: BibleData; book: number; chapter: number; verses: number[]; vkey: string }) {
+  // 예전에 물어본 것(구절 해설 안에 저장됨)은 그대로 보여 주고, 새로 묻는 것은 따로 저장
+  const old = cacheGet<VerseAi>(NS.verse, vkey)?.asks || [];
+  const [mine, setMine] = useState<GAsk[]>(() => cacheGet<GAsk[]>(NS.ask, vkey) || []);
+  const asks = [...old, ...mine];
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -463,7 +564,8 @@ function AskMore({ data, book, chapter, verses, ai, update }: { data: BibleData;
     setBusy(true); setErr('');
     try {
       const r = await askGrounded(data, book, chapter, verses, question);
-      update({ ...ai, asks: [...(ai.asks || []), { q: question, quotes: r.quotes || [] }] });
+      const next = [...mine, { q: question, quotes: r.quotes || [] }];
+      setMine(next); cacheSet(NS.ask, vkey, next, 400);
       setQ('');
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
@@ -471,7 +573,7 @@ function AskMore({ data, book, chapter, verses, ai, update }: { data: BibleData;
   return (
     <div className="ai-card">
       <div className="ai-head">💬 이 구절에 대해 묻기 <span className="ai-note">주석에서 답 찾기</span></div>
-      {(ai.asks || []).map((x, i) => (
+      {asks.map((x, i) => (
         <div key={i} className="deep-qa">
           <div className="deep-q">Q. {x.q}</div>
           <div className="deep-a">{x.quotes?.length ? <PtList pts={x.quotes} /> : <span className="muted">주석에 직접 답이 없습니다</span>}</div>

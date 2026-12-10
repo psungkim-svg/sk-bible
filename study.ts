@@ -11,7 +11,7 @@ import { getHeads } from './headings';
 import { cacheGet, cacheSet } from './aicache';
 export { cacheGet, cacheSet };
 // v1.9: 근거 있는 해설(주석 원문 문장 + 번역)로 바뀌어 저장 이름도 새로
-export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1' };
+export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1', into: 'sk-ai-into-v1', ask: 'sk-ai-ask-v1' };
 
 /** 이 폰의 이름표 (아무 정보 없는 무작위 글자 — 하루 사용 횟수를 폰마다 세는 데만 씀) */
 export function deviceId() {
@@ -60,6 +60,7 @@ export const COMMENTARIES: Comm[] = [
   { id: 'jamieson-fausset-brown', name: 'JFB 주석', max: 3000, nt: true },
 ];
 export const COMMENTARY_SHORT = '출처: 칼빈 · 매튜 헨리 · 카일·델리취 · JFB (공개 저작물) · 틴데일 스터디 노트 (CC BY-SA) · HelloAO';
+export const INTO_SHORT = '출처: 칼빈 · 루터 · 반즈 · JFB · 존 길 · 클라크 · 카일·델리취 · 버킷 · 제네바 · 라이트풋 등 (공개 저작물) · 틴데일 스터디 노트 (CC BY-SA) · HelloAO';
 export const COMMENTARY_CREDIT = '주석 자료: 칼빈 · 매튜 헨리(칼빈 주석이 없는 책) · 카일·델리취 · JFB (공개 저작물), 틴데일 스터디 노트 (CC BY-SA 4.0) — HelloAO Free Use Bible API 제공. AI는 원문 문장을 고르고 번역만 하며, 고른 문장이 원문에 있는지 서버가 확인합니다.';
 /** 이 책에서 읽을 주석 3가지 (인터넷이 없으면 없음) */
 export function commList(book: number): Comm[] {
@@ -216,7 +217,7 @@ async function runGrounded(
   kind: 'v' | 'c', book: number, chapter: number, label: string, text: string, ckBase: string,
   pick: (c: Comm) => (items: CItem[]) => string, min: number,
   focus: string, n: string, max: number, qn: string, qClip: number,
-  signal: AbortSignal, onUpdate: (p: DeepProgress) => void,
+  signal: AbortSignal, onUpdate: (p: DeepProgress) => void, withQa = true,
 ): Promise<VerseAi> {
   const list = commList(book);
   if (!list.length) throw new Error('주석 자료는 인터넷이 있어야 받을 수 있습니다');
@@ -251,7 +252,7 @@ async function runGrounded(
     const sources = ss.filter((x): x is Source => !!x).map(x => ({ who: x.who, text: x.text.slice(0, qClip) }));
     count = sources.length;
     p.collecting = false; emit();
-    if (!sources.length) return { qa: [], debates: [] };
+    if (!sources.length || !withQa) return { qa: [], debates: [] };
     return pool(0, () => ask<{ qa: GQa[]; debates: GDebate[] }>({ step: 'gqa', q: label, text, n: qn, sources, ck: `${kind}|${ckBase}` }, signal));
   }).then(r => { ai.qa = r.qa || []; ai.debates = r.debates || []; p.qa = 'done'; emit(); })
     .catch(e => { p.qa = 'fail'; lastErr = (e as Error).message; emit(); });
@@ -266,12 +267,12 @@ async function runGrounded(
 }
 
 /** 💡 구절 깊은 해설 */
-export function runDeepVerse(data: BibleData, book: number, chapter: number, verses: number[], signal: AbortSignal, onUpdate: (p: DeepProgress) => void): Promise<VerseAi> {
+export function runDeepVerse(data: BibleData, book: number, chapter: number, verses: number[], signal: AbortSignal, onUpdate: (p: DeepProgress) => void, withQa = true): Promise<VerseAi> {
   const v = [...verses].sort((a, b) => a - b);
   const label = passageLabel(book, chapter, v);
   return runGrounded('v', book, chapter, label, verseText(data, book, chapter, v), `${book}.${chapter}.${v.join(',')}`,
     c => items => excerpt(items, chapter, v, c.max), 40,
-    `${label} — 이 구절의 뜻과 그렇게 읽는 근거`, '2~4', 5, '2~3', 3000, signal, onUpdate);
+    `${label} — 이 구절의 뜻과 그렇게 읽는 근거`, '2~4', 5, '2~3', 3000, signal, onUpdate, withQa);
 }
 
 /** 💬 이 구절에 대해 묻기 — 주석 원문에서 답이 되는 문장만 찾아 번역 */
@@ -626,4 +627,90 @@ export function xrefText(data: BibleData, x: XRef) {
   const out: string[] = [];
   for (let v = x.verse; v <= Math.min(x.endVerse, x.verse + 3); v++) out.push(data[x.book][x.chapter - 1][v - 1]);
   return out.join(' ') + (x.endVerse > x.verse + 3 ? ' …' : '');
+}
+
+/* ---------- v1.3.7 📜 말씀 속으로 ----------
+   주석 10가지 안팎 + 책 소개 + 앞뒤 본문 → 서버에서 조사 → 작성 → 검사 (AI 세 번 · 품질 우선)
+   - 문장마다 근거 메모 번호 → 화면에는 출처 이름, "원문"을 누르면 근거 영어 문장
+   - 한 번 만든 것은 서버(D1)에 저장되어 모든 폰이 같이 씀 */
+export interface IntoLine { ko: string; who: string[]; src: string[] }
+export interface IntoQa { q: string; a: IntoLine[] }
+export interface IntoDebate { issue: string; views: IntoLine[] }
+export interface IntoMemo { id: string; who: string; quote: string }
+export interface IntoCard { debates: IntoDebate[]; setting: IntoLine[]; whys: IntoQa[]; pictures: IntoLine[]; flow: IntoLine[]; qa: IntoQa[] }
+export interface IntoAi { card: IntoCard; memo: IntoMemo[] }
+const INTO_COMMS: Comm[] = [
+  { id: 'john-calvin', name: '칼빈 주석', max: 4500, fb: { id: 'matthew-henry', name: '매튜 헨리 주석' } },
+  { id: 'luther', name: '루터 주석', max: 4500 },
+  { id: 'barnes', name: '반즈 노트', max: 4500, nt: true },
+  { id: 'keil-delitzsch', name: '카일·델리취 주석', max: 4500, ot: true },
+  { id: 'jamieson-fausset-brown', name: 'JFB 주석', max: 4000 },
+  { id: 'john-gill', name: '존 길 주석', max: 4000 },
+  { id: 'adam-clarke', name: '클라크 주석', max: 3500 },
+  { id: 'burkitt', name: '버킷 주석', max: 3000, nt: true },
+  { id: 'pnt', name: '피플스 신약 주석', max: 2000, nt: true },
+  { id: 'geneva', name: '제네바 성경 주', max: 2000 },
+];
+const GOSPEL_COMMS: Comm[] = [
+  { id: 'lightfoot', name: '라이트풋 주석', max: 4000 },
+  { id: 'catena', name: '교부들의 해설 (카테나 아우레아)', max: 3000 },
+];
+/** 틴데일은 그 절 앞뒤의 노트를 모두 (단락 설명 · 배경이 앞 절 노트에 있는 경우가 많음) */
+function tyndaleWindow(items: CItem[], a: number, b: number): string {
+  const vs = items.filter(i => typeof i.number === 'number').sort((x, y) => x.number! - y.number!);
+  let cover = -1;
+  vs.forEach((it, i) => { if (it.number! <= a) cover = i; });
+  const pick = vs.filter((it, i) => i === cover || (it.number! >= a - 12 && it.number! <= b + 3));
+  return pick.map(itemText).join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6500);
+}
+export async function intoSources(book: number, chapter: number, verses: number[]): Promise<Source[]> {
+  if (!navigator.onLine) return [];
+  const v = [...verses].sort((x, y) => x - y);
+  const list = [...INTO_COMMS, ...(book >= 39 && book <= 42 ? GOSPEL_COMMS : [])].filter(c => (!c.ot || book < 39) && (!c.nt || book >= 39));
+  const tyn: Promise<Source | null> = fetchChapter('tyndale', book, chapter)
+    .then(items => { const t = items ? tyndaleWindow(items, v[0], v[v.length - 1]) : ''; return t.length > 40 ? { who: '틴데일 스터디 노트', text: t } : null; })
+    .catch(() => null);
+  // 띄엄띄엄 있는 주석(라이트풋 · 제네바 등)은 멀리 떨어진 앞 절 해설을 가져오지 않게 (8절 이내만)
+  const near = (items: CItem[]) => items.some(i => typeof i.number === 'number' && i.number <= v[v.length - 1] && i.number >= v[0] - 8);
+  const rest = list.map(c => fetchComm(c, book, chapter, items => (near(items) ? excerpt(items, chapter, v, c.max) : '')).catch(() => null));
+  const all = await Promise.all([tyn, ...rest]);
+  return all.filter((x): x is Source => !!x);
+}
+function intoCtx(data: BibleData, book: number, chapter: number, v: number[]): string {
+  const ch = data[book][chapter - 1];
+  const lo = Math.max(1, v[0] - 12), hi = Math.min(ch.length, v[v.length - 1] + 4);
+  let out = '';
+  if (lo === 1 && chapter > 1) {   // 장 첫머리면 앞 장 끝 몇 절도
+    const prev = data[book][chapter - 2];
+    for (let i = Math.max(1, prev.length - 3); i <= prev.length; i++) out += `${chapter - 1}:${i} ${prev[i - 1]}\n`;
+  }
+  for (let i = lo; i <= hi; i++) out += `${chapter}:${i} ${ch[i - 1]}\n`;
+  if (hi === ch.length && data[book][chapter]) out += `${chapter + 1}:1 ${data[book][chapter][0]}\n`;
+  return out;
+}
+export const intoHas = (x?: IntoAi | null) => !!x && !!x.card && (x.card.setting?.length > 0 || x.card.whys?.length > 0);
+export async function askInto(data: BibleData, book: number, chapter: number, verses: number[], signal: AbortSignal, phase: (p: string) => void): Promise<IntoAi> {
+  const v = [...verses].sort((a, b) => a - b);
+  const label = passageLabel(book, chapter, v);
+  const ck = `v|${book}.${chapter}.${v.join(',')}`;
+  phase('찾는 중…');
+  const g = await ask<Partial<IntoAi> & { miss?: boolean }>({ step: 'into-get', q: label, ck }, signal);
+  if (g.card && intoHas(g as IntoAi)) return { card: g.card, memo: g.memo || [] };
+  phase('주석 자료를 모으는 중… (1/4)');
+  const [sources, intro] = await Promise.all([
+    intoSources(book, chapter, v),
+    bookIntroSrc(book).then(x => x.text.slice(0, 5000)).catch(() => ''),
+  ]);
+  if (signal.aborted) throw new Error('취소됨');
+  if (sources.length < 2) throw new Error('주석 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요');
+  const text = verseText(data, book, chapter, v), ctx = intoCtx(data, book, chapter, v);
+  phase(`주석 ${sources.length}가지를 읽으며 조사하는 중… (2/4)`);
+  const r = await ask<{ points: { id: string }[] }>({ step: 'into-r', q: label, text, ctx, intro, sources, ck }, signal);
+  if ((r.points || []).length < 3) throw new Error('이 구절을 풀어 줄 자료가 모자랍니다');
+  phase('쉬운 말로 풀어 쓰는 중… (3/4)');
+  const w = await ask<{ card: IntoCard }>({ step: 'into-w', q: label, text, ctx, memo: r.points, ck }, signal);
+  phase('한 문장씩 근거를 확인하는 중… (4/4)');
+  const c = await ask<IntoAi>({ step: 'into-c', q: label, memo: r.points, card: w.card, ck }, signal);
+  if (!intoHas(c)) throw new Error('풀이를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+  return { card: c.card, memo: c.memo || [] };
 }

@@ -1023,3 +1023,21 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .sum-h > span:first-child + .sum-arrow { margin-left: auto; }
 .sum-box.closed { padding-bottom: 8px; }
 .sum-box.closed .sum-h { margin-bottom: 0; }
+
+/* v1.3.7 📜 말씀 속으로 */
+.into-box .into-sec { margin-top: 10px; }
+.into-box .into-sec:first-of-type { margin-top: 6px; }
+.into-box .into-h { font-weight: 700; color: var(--accent); font-size: var(--menu); margin-bottom: 3px; }
+.into-p { line-height: var(--dlh, 1.6); margin: 2px 0 4px; }
+.into-why { margin: 6px 0 9px; }
+.into-q { font-weight: 700; line-height: 1.45; margin-bottom: 2px; }
+.into-pic { padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); margin: 4px 0 6px; }
+.into-flow { margin: 2px 0 4px; padding-left: 1.4em; }
+.into-flow li { margin: 0 0 3px; }
+.into-flow li .into-p { margin: 0; }
+.into-orig { margin: 5px 0 6px; padding: 6px 9px; border-radius: 8px; background: var(--bg2); color: var(--muted); font-size: .9em; line-height: 1.45; }
+.into-orig p { margin: 0 0 5px; }
+.into-orig p:last-child { margin-bottom: 0; }
+.into-orig b { color: var(--text); font-weight: 700; margin-right: 4px; }
+.into-wait-note { margin: 2px 0 0; }
+.into-box .src-line { margin: 10px 0 0; }
