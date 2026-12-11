@@ -11,7 +11,7 @@ import { getHeads } from './headings';
 import { cacheGet, cacheSet } from './aicache';
 export { cacheGet, cacheSet };
 // v1.9: 근거 있는 해설(주석 원문 문장 + 번역)로 바뀌어 저장 이름도 새로
-export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1', into: 'sk-ai-into-v2', ask: 'sk-ai-ask-v1' };
+export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1', into: 'sk-ai-into-v3', ask: 'sk-ai-ask-v1' };
 
 /** 이 폰의 이름표 (아무 정보 없는 무작위 글자 — 하루 사용 횟수를 폰마다 세는 데만 씀) */
 export function deviceId() {
@@ -704,7 +704,7 @@ export async function askInto(data: BibleData, book: number, chapter: number, ve
   if (signal.aborted) throw new Error('취소됨');
   if (sources.length < 2) throw new Error('주석 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요');
   const text = verseText(data, book, chapter, v), ctx = intoCtx(data, book, chapter, v);
-  phase(`주석 ${sources.length}가지를 꼼꼼히 읽고 풀어 쓰는 중… (2/3) · 1분쯤 걸려요`);
+  phase(`주석 ${sources.length}가지를 꼼꼼히 읽고 풀어 쓰는 중… (2/3) · 처음 여는 구절은 1~2분 걸려요`);
   const w = await ask<{ card: IntoCard; memo: IntoMemo[] }>({ step: 'into-w', q: label, text, ctx, intro, sources, ck }, signal);
   if (!intoHas(w)) throw new Error('이 구절을 풀어 줄 자료가 모자랍니다');
   phase('한 문장씩 근거를 확인하는 중… (3/3)');

@@ -619,7 +619,7 @@ const INTO_A_PROMPT = `Reasoning: high
  "pictures":[S],
  "flow":[S],
  "qa":[{"q":"질문","a":[S]}]}
-S 는 문장 하나: {"ko":"한국어 문장","who":"근거 자료 이름 (주어진 이름 그대로 · 성경 본문이면 \\"본문\\")","quote":"근거가 된 원문 부분을 그대로 복사"}
+S 는 문장 하나: {"ko":"한국어 문장","who":"근거 자료 이름 (주어진 이름 그대로 · 성경 본문이면 \\"본문\\")","quote":"근거 문장의 첫머리 8~12단어 (원문 그대로)"}
 각 칸:
 - setting (이 말이 나온 자리): 2~4문장. 바로 앞에서 무슨 일이 있었고, 누가 누구에게 어떤 상황·논쟁·흐름 속에서 한 말인지 이야기하듯. (시·잠언처럼 사건이 없으면 그 글이 놓인 상황과 흐름)
 - whys ("왜?" 파고들기): 성도가 진짜 궁금해할 "왜?" 질문 1~4개 (어려운 구절은 많이, 쉬운 구절은 적게). 가장 어렵고 애매한 대목부터. 낱말 풀이가 아니라 왜 이런 말이 나왔는지 · 왜 이렇게까지 말하는지 · 왜 하필 이 표현인지. 답은 질문마다 2~4문장으로, 당시 배경과 말하는 사람의 사정과 논리를 구체적으로.
@@ -628,9 +628,9 @@ S 는 문장 하나: {"ko":"한국어 문장","who":"근거 자료 이름 (주�
 - qa (궁금증 풀이): whys 와 겹치지 않는 다른 궁금증(낱말의 당시 뜻, 문화·역사 배경, 관련 구절과의 관계) 0~3개. 답은 2~4문장. 자료가 답하지 못하면 빈 배열.
 - debates: 서로 다른 주석이 실제로 다르게 볼 때만, 견해마다 다른 주석의 근거로. 없으면 빈 배열 (억지로 만들지 않음).
 규칙 (가장 중요):
-- 모든 문장(S)에는 근거가 있어야 합니다. quote 는 그 주석의 영어 원문에서 철자·문장부호까지 한 글자도 바꾸지 않고 복사한 연속된 부분(6단어 이상)입니다. "본문"이면 주어진 한국어 본문을 그대로 복사합니다. 서버가 원문과 글자 단위로 대조해서, 없으면 그 문장을 버립니다.
+- 모든 문장(S)에는 근거가 있어야 합니다. quote 는 근거가 된 영어 문장의 첫머리 8~12단어만, 그 주석 원문에서 철자·문장부호까지 한 글자도 바꾸지 않고 복사합니다 (문장 전체를 쓰지 않습니다 · 서버가 그 말로 시작하는 문장 전체를 찾아 붙입니다). "본문"이면 주어진 한국어 본문에서 그대로 복사합니다. 서버가 원문과 글자 단위로 대조해서, 없으면 그 문장을 버립니다.
 - ko 는 그 근거(와 같은 자료의 바로 앞뒤 문맥)가 실제로 말하는 내용만 씁니다. 자료에 없는 사실·해석·숫자·인물·비유를 하나도 더하지 않습니다.
-- 존댓말(~입니다, ~했습니다)로, 중학생도 알아듣는 쉬운 우리말로 씁니다. 한 문장에는 한 가지 내용만. 영어 번역투와 어려운 한자어를 피합니다. the law 는 "율법", the Gentiles 는 "이방인".
+- 모든 문장은 존댓말(~입니다, ~했습니다)로 끝냅니다 (~이다, ~한다 금지). 조사를 바르게 씁니다 (바울은, 바울이). 중학생도 알아듣는 쉬운 우리말로 씁니다. 한 문장에는 한 가지 내용만. 영어 번역투와 어려운 한자어를 피합니다. the law 는 "율법", the Gentiles 는 "이방인".
 - 막연한 말 금지: "깊은 의미가 있습니다", "중요한 진리를 보여 줍니다", "놀라운 은혜" 같은 말 대신, 무엇이 왜 그런지를 씁니다.
 - 적용, 교훈("우리도 ~해야 합니다"), 기도, 권면, 감탄은 쓰지 않습니다.
 - 주석가 이름은 ko 안에 자연스럽게 넣어도 됩니다 (칼빈, 루터, 반즈, 길, 클라크, JFB, 틴데일, 카일·델리취, 매튜 헨리, 버킷, 라이트풋). 성경 구절 표기는 한국어 약어 (롬 7:2-4, 행 10장, 17절).
@@ -653,28 +653,37 @@ const koNorm = s => String(s ?? '').replace(/[^가-힣0-9a-zA-Z]/g, '');
 
 async function intoLLM(env, system, user, opt = {}) {
   const t0 = Date.now();
+  const tries = [];   // 시험용: 모델마다 걸린 시간 · 오류 (왜 실패했는지 보려고)
   let lastErr = new Error('AI를 사용할 수 없습니다');
+  const mt = opt.max_tokens || 12000;
   for (const model of opt.models || INTO_MODELS) {
-    try {
-      const isOss = /gpt-oss/.test(model);
-      const sys = isOss ? system : system.replace(/^Reasoning: \w+\n/, '');
-      const args = { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], temperature: 0.3 };
-      if (isOss) args.max_tokens = opt.max_tokens || 12000;
-      else { args.max_completion_tokens = opt.max_tokens || 12000; args.reasoning_effort = opt.effort || 'high'; }
-      const r = await env.AI.run(model, args);
-      const txt = extractText(r);
-      const [ri, ro] = RATE[model] || [31.818, 68.182];
-      const u = r?.usage || {};
-      const n = ((Number(u.prompt_tokens) || (sys.length + user.length) / 2.5) * ri + (Number(u.completion_tokens) || txt.length / 1.5 + 2000) * ro) / 1000;
-      await addSpend(env, n);
-      const out = parseJson(txt);
-      if (out) return { out, model, ms: Date.now() - t0, neurons: Math.round(n), usage: u };
-      lastErr = new Error('AI 답을 읽지 못했습니다: ' + txt.slice(0, 160));
-    } catch (e) {
-      lastErr = e instanceof Error ? e : new Error(String(e));
-      if (/neuron|quota|4006|exceeded/i.test(lastErr.message)) throw lastErr;   // 한도는 다른 모델로도 같음
+    const isOss = /gpt-oss/.test(model);
+    const sys = isOss ? system : system.replace(/^Reasoning: \w+\n/, '');
+    // 새 모델은 매개변수 이름이 달라 거절할 수 있어 두 가지로 시도
+    const variants = isOss ? [{ max_tokens: mt }]
+      : [{ max_completion_tokens: mt, reasoning_effort: opt.effort || 'high' }, { max_tokens: mt }];
+    for (const v of variants) {
+      const t1 = Date.now();
+      try {
+        const r = await env.AI.run(model, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], temperature: 0.3, ...v });
+        const txt = extractText(r);
+        const u = r?.usage || {};
+        const [ri, ro] = RATE[model] || [31.818, 68.182];
+        const n = Number(u.neurons) || ((Number(u.prompt_tokens) || (sys.length + user.length) / 2.5) * ri + (Number(u.completion_tokens) || txt.length / 1.5 + 2000) * ro) / 1000;
+        await addSpend(env, n);
+        const out = parseJson(txt);
+        tries.push({ model, ms: Date.now() - t1, ok: !!out, chars: txt.length, out_tok: u.completion_tokens, neurons: Math.round(n), args: Object.keys(v).join(',') });
+        if (out) return { out, model, ms: Date.now() - t0, neurons: Math.round(n), usage: u, tries };
+        lastErr = new Error('AI 답을 읽지 못했습니다: ' + txt.slice(0, 160));
+        break;   // 답은 왔는데 모양이 틀림 → 다음 모델로
+      } catch (e) {
+        lastErr = e instanceof Error ? e : new Error(String(e));
+        tries.push({ model, ms: Date.now() - t1, err: lastErr.message.slice(0, 300), args: Object.keys(v).join(',') });
+        if (/neuron|quota|4006|exceeded/i.test(lastErr.message)) { lastErr.tries = tries; throw lastErr; }
+      }
     }
   }
+  lastErr.tries = tries;
   throw lastErr;
 }
 
@@ -695,7 +704,38 @@ async function isLab(request) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') === INTO_LAB_HASH;
 }
-const intoModels = ov => (ov.model ? [ov.model, ...INTO_MODELS.filter(m => m !== ov.model)] : INTO_MODELS);
+const intoModels = ov => {
+  if (Array.isArray(ov.models) && ov.models.length) return ov.models.map(String).slice(0, 4);
+  if (ov.only && ov.model) return [String(ov.model)];
+  return ov.model ? [String(ov.model), ...INTO_MODELS.filter(m => m !== ov.model)] : INTO_MODELS;
+};
+/** 근거로 댄 첫머리 몇 단어 → 그 주석에서 그 말로 시작하는 문장 전체 (검사와 "원문" 보기에 씀) */
+function srcSentences(text) {
+  const raw = String(text).replace(/\s+/g, ' ').split(/(?<=[.?!])\s+(?=["'(\[]?[A-Z0-9])/);
+  const out = [];
+  for (const piece of raw) {   // "St." "cf." "Rom." 같은 줄임말 뒤에서는 문장을 자르지 않음
+    if (out.length && /(?:\b(?:St|Mr|Dr|cf|ch|vv?|ver|viz|comp|ibid|Rom|Gal|Gen|Ex|Matt|Mk|Lk|Jn|Acts|Heb|Ps|Isa|Jer|Cor|Eph|Phil|Col|Thess|Tim|Deut|Lev|Num|Rev)|\b[A-Z]|i\.e|e\.g)\.$/.test(out[out.length - 1])) out[out.length - 1] += ' ' + piece;
+    else out.push(piece);
+  }
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function expandQuote(quote, who, srcs) {
+  const s = srcs.find(x => x.who === who);
+  if (!s) return quote;
+  const q = normEn(quote.split(/\.\.\.|…/)[0]);
+  if (!q) return quote;
+  const head = q.split(' ').slice(0, 3).join(' ');
+  const ss = s.sents || (s.sents = srcSentences(s.text));
+  for (let i = 0; i < ss.length; i++) {
+    if (!normEn(ss[i]).includes(head)) continue;   // 근거는 이 문장 안에서 시작해야 함
+    let joined = '';
+    for (let j = i; j < Math.min(ss.length, i + 4); j++) {
+      joined = joined ? joined + ' ' + ss[j] : ss[j];
+      if (normEn(joined).includes(q)) return clip(joined, 900);
+    }
+  }
+  return quote;
+}
 /** 근거가 원문에 그대로 있는지 ( … 로 줄인 경우 앞뒤 조각이 모두 같은 자료에 있으면 인정) */
 function intoWho(quote, who, srcs) {
   const direct = whoHas(quote, who, srcs);
@@ -721,12 +761,12 @@ async function doIntoWrite(env, body, ov = {}, lab = false) {
   let r = await intoLLM(env, sys, ask, opt);
   let res = intoBuild(r.out, srcs, ctxN);
   if (!intoHas(res.card)) {   // 근거를 원문과 다르게 옮겨 많이 버려졌으면 한 번만 다시
-    const r2 = await intoLLM(env, sys, ask + '\n\n(주의: quote 에는 원문을 한 글자도 바꾸지 말고 그대로 복사하세요. 요약하거나 고쳐 쓰면 그 문장은 버려집니다. setting 과 whys 는 꼭 채우세요.)', opt);
+    const r2 = await intoLLM(env, sys, ask + '\n\n(주의: quote 에는 근거 문장의 첫머리 8~12단어를 원문 그대로 복사하세요. 요약하거나 고쳐 쓰면 그 문장은 버려집니다. setting 과 whys 는 꼭 채우세요.)', opt);
     const res2 = intoBuild(r2.out, srcs, ctxN);
-    r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms };
+    r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms, tries: [...(r.tries || []), ...(r2.tries || [])] };
     if (res2.kept >= res.kept) res = res2;
   }
-  return { card: res.card, memo: res.memo, dropped: res.dropped, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length, usage: r.usage } };
+  return { card: res.card, memo: res.memo, dropped: res.dropped, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length, usage: r.usage, tries: r.tries } };
 }
 function intoBuild(o, srcs, ctxN) {
   o = o || {};
@@ -753,7 +793,8 @@ function intoBuild(o, srcs, ctxN) {
       if (!who) { dropped.push({ ko, quote: quote.slice(0, 120), why: '원문에 없음' }); return null; }
     }
     kept++;
-    return { ko, src: [memoId(who, quote)], who: [who === '본문' ? '개역개정 본문' : who] };
+    const full = who === '본문' ? quote : expandQuote(quote, who, srcs);
+    return { ko, src: [memoId(who, full)], who: [who === '본문' ? '개역개정 본문' : who] };
   };
   const lines = a => (Array.isArray(a) ? a : a && typeof a === 'object' ? [a] : []).map(line).filter(Boolean);
   const qas = a => (Array.isArray(a) ? a : []).map(x => ({ q: clip(x?.q ?? x?.question, 200).trim(), a: lines(x?.a ?? x?.answer) })).filter(x => x.q && x.a.length);
@@ -792,7 +833,7 @@ async function doIntoCheck(env, body, ov = {}) {
   const bad = (Array.isArray(r.out?.bad) ? r.out.bad : []).map(b => ({ id: String(b?.id || '').trim().toUpperCase(), why: clip(b?.why, 40) })).filter(b => /^K\d+$/.test(b.id));
   const badSet = new Set(bad.map(b => b.id));
   const out = intoClean(card, badSet);
-  return { card: out, memo: intoUsed(out, memo), bad: bad.map(b => ({ ...b, ko: all.find(l => l.k === b.id)?.ko || '' })), meta: { model: r.model, ms: r.ms, neurons: r.neurons } };
+  return { card: out, memo: intoUsed(out, memo), bad: bad.map(b => ({ ...b, ko: all.find(l => l.k === b.id)?.ko || '' })), meta: { model: r.model, ms: r.ms, neurons: r.neurons, tries: r.tries } };
 }
 function intoClean(card, badSet) {
   const keep = a => (a || []).filter(l => !badSet.has(l.k)).map(({ k, ...l }) => l);
@@ -854,16 +895,17 @@ async function handleAsk(request, env) {
     if (/^into-/.test(body.step)) {
       const ck = clip(body.ck, 80).replace(/[^\w.,|:-]/g, '');
       if (!ck) return json({ error: '잘못된 요청' }, 400);
-      const IK = s => `${CACHE_VER}|${s}|${ck}`;   // v1.3.7 의 i1·i2·i3 는 쓰지 않음 (품질이 낮아 버림)
+      const IK = s => `${CACHE_VER}|${s}|${ck}`;   // v1.3.7 i1~i3 · v1.3.8 j2·j3 는 쓰지 않음 (품질이 낮아 버림)
       if (body.step === 'into-get') {
-        const hit = (await dbOn(env)) ? await sharedGet(env, IK('j3')) : null;
+        const hit = (await dbOn(env)) ? await sharedGet(env, IK('k3')) : null;
         return json(hit ? { ...hit, shared: true } : { miss: true });
       }
       const lab = await isLab(request);
       const ov = { ...(await intoCfg(env)), ...(lab && body.lab && typeof body.lab === 'object' ? body.lab : {}) };
       if (lab) {   // 시험: 저장 없이 바로 · 설정 바꾸기 · 저장된 것 지우기
-        if (body.step === 'into-w') return json(await doIntoWrite(env, body, ov, true));
-        if (body.step === 'into-c') return json(await doIntoCheck(env, body, ov));
+        const show = async f => { try { return json(await f()); } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); } };
+        if (body.step === 'into-w') return show(() => doIntoWrite(env, body, ov, true));
+        if (body.step === 'into-c') return show(() => doIntoCheck(env, body, ov));
         if (body.step === 'into-cfg') {
           if (body.cfg !== undefined && (await dbOn(env))) {
             if (body.cfg) await sharedPut(env, 'cfg|into', body.cfg);
@@ -872,13 +914,13 @@ async function handleAsk(request, env) {
           return json({ cfg: await intoCfg(env), spent: (await dbOn(env)) ? await spentToday(env) : null });
         }
         if (body.step === 'into-del' && (await dbOn(env))) {
-          const ks = ['i1', 'i2', 'i3', 'j2', 'j3'].map(IK);
+          const ks = ['i1', 'i2', 'i3', 'j2', 'j3', 'k2', 'k3'].map(IK);
           for (const k of ks) await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind(k).run();
           return json({ deleted: ks });
         }
       }
-      if (body.step === 'into-w') return grounded(env, request, `j2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
-      if (body.step === 'into-c') return grounded(env, request, `j3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
+      if (body.step === 'into-w') return grounded(env, request, `k2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
+      if (body.step === 'into-c') return grounded(env, request, `k3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
       return json({ error: '잘못된 요청' }, 400);
     }
     if (body.step === 'plain') {
