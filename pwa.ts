@@ -83,6 +83,10 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['1.3.10', [
+    '📜 말씀 속으로를 구글 Gemini 무료 AI로 씀 (Cloudflare 무료 AI보다 빠르고 한국어가 자연스러움) · 키가 없거나 하루 횟수를 다 쓰면 예전처럼 Cloudflare AI',
+    '이전 버전에서 만들어진 풀이는 버리고 새로 만듦',
+  ]],
   ['1.3.9', [
     '📜 말씀 속으로 속도·품질 손보기 — AI가 근거 문장 전체 대신 첫머리만 적고 서버가 문장 전체를 찾아 붙임 (답이 짧아져 더 빨라짐)',
     '모든 문장을 존댓말로 · 이전 버전에서 만들어진 풀이는 버리고 새로 만듦',

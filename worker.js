@@ -596,7 +596,27 @@ async function doPlain(env, body) {
      한국어 문장마다 근거가 된 원문 문장을 그대로 붙임 → 서버가 원문에 정말 있는지 글자 단위로 확인 → 없으면 그 문장을 버림
    · 검사: 문장이 붙은 근거와 맞는지 한 번 더 (근거없음 · 틀림 · 막연함 · 적용)
    ================================================================ */
-const INTO_MODELS = ['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/openai/gpt-oss-120b'];
+// v1.3.10: 구글 Gemini 무료 키(GEMINI_KEY)가 있으면 먼저 씀 (모델마다 하루 횟수가 따로 · 다 쓰면 다음 것 → 마지막은 Cloudflare AI)
+const INTO_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', '@cf/openai/gpt-oss-120b'];
+const INTO_CMODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', '@cf/openai/gpt-oss-120b'];
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
+async function geminiRun(env, model, system, user, maxOut, level) {
+  const gen = { temperature: 0.3, maxOutputTokens: maxOut, responseMimeType: 'application/json' };
+  if (level) gen.thinkingConfig = { thinkingLevel: level };
+  const r = await fetch(GEMINI_URL + model + ':generateContent', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gen }),
+    signal: AbortSignal.timeout(170000),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`gemini ${r.status}: ` + String(j?.error?.message || j?.error?.status || 'error').slice(0, 240));
+  const c = j?.candidates?.[0];
+  const txt = (c?.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+  if (!txt) throw new Error('gemini empty: ' + (c?.finishReason || j?.promptFeedback?.blockReason || '?'));
+  const u = j.usageMetadata || {};
+  return { txt, usage: { prompt_tokens: u.promptTokenCount, completion_tokens: u.candidatesTokenCount, thoughts_tokens: u.thoughtsTokenCount, finish: c?.finishReason } };
+}
 // 시험용 열쇠의 지문(SHA-256)만 둠 · 열쇠를 아는 요청만 저장 없이 바로 돌려 보거나 설정을 바꿀 수 있음
 const INTO_LAB_HASH = '6b1c768e1690e83c7bcbedb7859ff37dcd94881ad7b8c70ad01465bfc3bec4e7';
 
@@ -657,6 +677,27 @@ async function intoLLM(env, system, user, opt = {}) {
   let lastErr = new Error('AI를 사용할 수 없습니다');
   const mt = opt.max_tokens || 12000;
   for (const model of opt.models || INTO_MODELS) {
+    if (/^gemini-/.test(model)) {   // 구글: 횟수 초과·오류면 조용히 다음 모델로 (Cloudflare 한도와 무관)
+      if (!env.GEMINI_KEY) { tries.push({ model, err: 'GEMINI_KEY 없음' }); continue; }
+      const sys = system.replace(/^Reasoning: \w+\n/, '');
+      const lv = { none: 'low', minimal: 'low', low: 'low', medium: 'medium', high: 'high' }[opt.effort || 'high'] || 'high';
+      for (const level of [lv, null]) {
+        const t1 = Date.now();
+        try {
+          const { txt, usage } = await geminiRun(env, model, sys, user, Math.max(mt, 8000), level);
+          const out = parseJson(txt);
+          tries.push({ model, ms: Date.now() - t1, ok: !!out, chars: txt.length, out_tok: usage.completion_tokens, think_tok: usage.thoughts_tokens, finish: usage.finish, args: level ? 'thinking:' + level : 'plain' });
+          if (out) return { out, model, ms: Date.now() - t0, neurons: 0, usage, tries };
+          lastErr = new Error('AI 답을 읽지 못했습니다: ' + txt.slice(0, 160));
+          break;
+        } catch (e) {
+          const m = String(e?.message || e);
+          tries.push({ model, ms: Date.now() - t1, err: m.slice(0, 300), args: level ? 'thinking:' + level : 'plain' });
+          if (!(level && /gemini 400/.test(m) && /think/i.test(m))) break;   // 생각 설정을 거절했을 때만 설정 없이 한 번 더
+        }
+      }
+      continue;
+    }
     const isOss = /gpt-oss/.test(model);
     const sys = isOss ? system : system.replace(/^Reasoning: \w+\n/, '');
     // 새 모델은 매개변수 이름이 달라 거절할 수 있어 두 가지로 시도
@@ -704,10 +745,10 @@ async function isLab(request) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') === INTO_LAB_HASH;
 }
-const intoModels = ov => {
-  if (Array.isArray(ov.models) && ov.models.length) return ov.models.map(String).slice(0, 4);
+const intoModels = (ov, base = INTO_MODELS) => {
+  if (Array.isArray(ov.models) && ov.models.length) return ov.models.map(String).slice(0, 5);
   if (ov.only && ov.model) return [String(ov.model)];
-  return ov.model ? [String(ov.model), ...INTO_MODELS.filter(m => m !== ov.model)] : INTO_MODELS;
+  return ov.model ? [String(ov.model), ...base.filter(m => m !== ov.model)] : base;
 };
 /** 근거로 댄 첫머리 몇 단어 → 그 주석에서 그 말로 시작하는 문장 전체 (검사와 "원문" 보기에 씀) */
 function srcSentences(text) {
@@ -749,7 +790,7 @@ function intoWho(quote, who, srcs) {
 
 /** 📜 작성: 문장마다 근거 원문 → 서버가 확인 · 확인된 근거만 메모(M번호)로 */
 async function doIntoWrite(env, body, ov = {}, lab = false) {
-  if (!lab && env.DB && (await spentToday(env)) >= INTO_SOFT_STOP) throw new Error('daily neuron quota (soft stop)');
+  if (!lab && !env.GEMINI_KEY && env.DB && (await spentToday(env)) >= INTO_SOFT_STOP) throw new Error('daily neuron quota (soft stop)');
   const srcs = intoSrcs(body.sources);
   if (srcs.length < 2) throw new Error('주석 자료가 모자랍니다');
   const ctx = clip(body.ctx, 6000), intro = clip(body.intro, 5000).trim();
@@ -828,7 +869,7 @@ async function doIntoCheck(env, body, ov = {}) {
   if (!all.length) return { card, memo: [], bad: [] };
   const ask = all.map(l => `[${l.k}] ${clip(l.ko, 500)}\n${(l.src || []).filter(x => ids.has(x)).map(x => `   · 근거 (${ids.get(x).who}): ${ids.get(x).quote}`).join('\n')}`).join('\n\n');
   let r;
-  try { r = await intoLLM(env, ov.c || INTO_C_PROMPT, ask, { max_tokens: Number(ov.cmax) || 8000, effort: ov.ceffort || 'low', models: intoModels({ model: ov.cmodel || ov.model }) }); }
+  try { r = await intoLLM(env, ov.c || INTO_C_PROMPT, ask, { max_tokens: Number(ov.cmax) || 8000, effort: ov.ceffort || 'low', models: intoModels({ models: ov.cmodels, model: ov.cmodel, only: ov.only && !!ov.cmodel }, INTO_CMODELS) }); }
   catch (e) { if (/neuron|quota|limit|4006|exceeded/i.test(String(e?.message || e))) throw e; return { card: intoClean(card, new Set()), memo: intoUsed(card, memo), bad: [], unchecked: true }; }
   const bad = (Array.isArray(r.out?.bad) ? r.out.bad : []).map(b => ({ id: String(b?.id || '').trim().toUpperCase(), why: clip(b?.why, 40) })).filter(b => /^K\d+$/.test(b.id));
   const badSet = new Set(bad.map(b => b.id));
@@ -897,7 +938,7 @@ async function handleAsk(request, env) {
       if (!ck) return json({ error: '잘못된 요청' }, 400);
       const IK = s => `${CACHE_VER}|${s}|${ck}`;   // v1.3.7 i1~i3 · v1.3.8 j2·j3 는 쓰지 않음 (품질이 낮아 버림)
       if (body.step === 'into-get') {
-        const hit = (await dbOn(env)) ? await sharedGet(env, IK('k3')) : null;
+        const hit = (await dbOn(env)) ? await sharedGet(env, IK('g3')) : null;
         return json(hit ? { ...hit, shared: true } : { miss: true });
       }
       const lab = await isLab(request);
@@ -911,16 +952,16 @@ async function handleAsk(request, env) {
             if (body.cfg) await sharedPut(env, 'cfg|into', body.cfg);
             else await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind('cfg|into').run();
           }
-          return json({ cfg: await intoCfg(env), spent: (await dbOn(env)) ? await spentToday(env) : null });
+          return json({ cfg: await intoCfg(env), spent: (await dbOn(env)) ? await spentToday(env) : null, gemini: !!env.GEMINI_KEY });
         }
         if (body.step === 'into-del' && (await dbOn(env))) {
-          const ks = ['i1', 'i2', 'i3', 'j2', 'j3', 'k2', 'k3'].map(IK);
+          const ks = ['i1', 'i2', 'i3', 'j2', 'j3', 'k2', 'k3', 'g2', 'g3'].map(IK);
           for (const k of ks) await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind(k).run();
           return json({ deleted: ks });
         }
       }
-      if (body.step === 'into-w') return grounded(env, request, `k2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
-      if (body.step === 'into-c') return grounded(env, request, `k3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
+      if (body.step === 'into-w') return grounded(env, request, `g2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
+      if (body.step === 'into-c') return grounded(env, request, `g3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
       return json({ error: '잘못된 요청' }, 400);
     }
     if (body.step === 'plain') {
