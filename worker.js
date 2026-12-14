@@ -603,6 +603,7 @@ const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 async function geminiRun(env, model, system, user, maxOut, level) {
   const gen = { temperature: 0.3, maxOutputTokens: maxOut, responseMimeType: 'application/json' };
   if (level) gen.thinkingConfig = { thinkingLevel: level };
+  if (CRONP) CRONP.sub++;
   const r = await fetch(GEMINI_URL + model + ':generateContent', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
@@ -610,7 +611,10 @@ async function geminiRun(env, model, system, user, maxOut, level) {
     signal: AbortSignal.timeout(170000),
   });
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(`gemini ${r.status}: ` + String(j?.error?.message || j?.error?.status || 'error').slice(0, 240));
+  if (!r.ok) {
+    const qid = (j?.error?.details || []).flatMap(d => (d?.violations || []).map(v => v?.quotaId || '')).filter(Boolean).join(',');
+    throw new Error(`gemini ${r.status}${qid ? ' [' + qid + ']' : ''}: ` + String(j?.error?.message || j?.error?.status || 'error').slice(0, 240));
+  }
   const c = j?.candidates?.[0];
   const txt = (c?.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
   if (!txt) throw new Error('gemini empty: ' + (c?.finishReason || j?.promptFeedback?.blockReason || '?'));
@@ -650,7 +654,7 @@ S 는 문장 하나: {"ko":"한국어 문장","who":"근거 자료 이름 (주�
 규칙 (가장 중요):
 - 모든 문장(S)에는 근거가 있어야 합니다. quote 는 근거가 된 영어 문장의 첫머리 8~12단어만, 그 주석 원문에서 철자·문장부호까지 한 글자도 바꾸지 않고 복사합니다 (문장 전체를 쓰지 않습니다 · 서버가 그 말로 시작하는 문장 전체를 찾아 붙입니다). "본문"이면 주어진 한국어 본문에서 그대로 복사합니다. 서버가 원문과 글자 단위로 대조해서, 없으면 그 문장을 버립니다.
 - ko 는 그 근거(와 같은 자료의 바로 앞뒤 문맥)가 실제로 말하는 내용만 씁니다. 자료에 없는 사실·해석·숫자·인물·비유를 하나도 더하지 않습니다.
-- 모든 문장은 존댓말(~입니다, ~했습니다)로 끝냅니다 (~이다, ~한다 금지). 조사를 바르게 씁니다 (바울은, 바울이). 중학생도 알아듣는 쉬운 우리말로 씁니다. 한 문장에는 한 가지 내용만. 영어 번역투와 어려운 한자어를 피합니다. the law 는 "율법", the Gentiles 는 "이방인".
+- 모든 문장은 존댓말(~입니다, ~했습니다)로 끝냅니다 (~이다, ~한다 금지). 조사를 바르게 씁니다 (바울은, 바울이). 중학생도 알아듣는 쉬운 우리말로 씁니다. ko 하나에는 한 문장만 씁니다 (여러 문장을 한 ko 에 몰아넣지 않음 · 근거가 다른 내용은 다른 S 로). 영어 번역투와 어려운 한자어를 피합니다. the law 는 "율법", the Gentiles 는 "이방인".
 - 막연한 말 금지: "깊은 의미가 있습니다", "중요한 진리를 보여 줍니다", "놀라운 은혜" 같은 말 대신, 무엇이 왜 그런지를 씁니다.
 - 적용, 교훈("우리도 ~해야 합니다"), 기도, 권면, 감탄은 쓰지 않습니다.
 - 주석가 이름은 ko 안에 자연스럽게 넣어도 됩니다 (칼빈, 루터, 반즈, 길, 클라크, JFB, 틴데일, 카일·델리취, 매튜 헨리, 버킷, 라이트풋). 성경 구절 표기는 한국어 약어 (롬 7:2-4, 행 10장, 17절).
@@ -679,12 +683,14 @@ async function intoLLM(env, system, user, opt = {}) {
   for (const model of opt.models || INTO_MODELS) {
     if (/^gemini-/.test(model)) {   // 구글: 횟수 초과·오류면 조용히 다음 모델로 (Cloudflare 한도와 무관)
       if (!env.GEMINI_KEY) { tries.push({ model, err: 'GEMINI_KEY 없음' }); continue; }
+      if (gemOut(model)) { tries.push({ model, err: '오늘 한도 다 씀' }); continue; }
       const sys = system.replace(/^Reasoning: \w+\n/, '');
       const lv = { none: 'low', minimal: 'low', low: 'low', medium: 'medium', high: 'high' }[opt.effort || 'high'] || 'high';
       for (const level of [lv, null]) {
         const t1 = Date.now();
         try {
           const { txt, usage } = await geminiRun(env, model, sys, user, Math.max(mt, 8000), level);
+          await gemAdd(env, 1);
           const out = parseJson(txt);
           tries.push({ model, ms: Date.now() - t1, ok: !!out, chars: txt.length, out_tok: usage.completion_tokens, think_tok: usage.thoughts_tokens, finish: usage.finish, args: level ? 'thinking:' + level : 'plain' });
           if (out) return { out, model, ms: Date.now() - t0, neurons: 0, usage, tries };
@@ -693,6 +699,7 @@ async function intoLLM(env, system, user, opt = {}) {
         } catch (e) {
           const m = String(e?.message || e);
           tries.push({ model, ms: Date.now() - t1, err: m.slice(0, 300), args: level ? 'thinking:' + level : 'plain' });
+          if (/gemini 429/.test(m) && /per.?day|daily/i.test(m)) await gemMarkOut(env, model);   // 오늘 하루 몫을 다 씀 → 오늘은 건너뜀
           if (!(level && /gemini 400/.test(m) && /think/i.test(m))) break;   // 생각 설정을 거절했을 때만 설정 없이 한 번 더
         }
       }
@@ -800,16 +807,23 @@ async function doIntoWrite(env, body, ov = {}, lab = false) {
   const opt = { max_tokens: Number(ov.wmax) || 16000, effort: ov.effort || 'high', models: intoModels(ov) };
   const sys = ov.w || INTO_A_PROMPT;
   let r = await intoLLM(env, sys, ask, opt);
-  let res = intoBuild(r.out, srcs, ctxN);
-  if (!intoHas(res.card)) {   // 근거를 원문과 다르게 옮겨 많이 버려졌으면 한 번만 다시
-    const r2 = await intoLLM(env, sys, ask + '\n\n(주의: quote 에는 근거 문장의 첫머리 8~12단어를 원문 그대로 복사하세요. 요약하거나 고쳐 쓰면 그 문장은 버려집니다. setting 과 whys 는 꼭 채우세요.)', opt);
-    const res2 = intoBuild(r2.out, srcs, ctxN);
-    r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms, tries: [...(r.tries || []), ...(r2.tries || [])] };
-    if (res2.kept >= res.kept) res = res2;
+  const ctxLines = (ctx + '\n' + clip(body.text, 800)).split('\n').map(x => x.trim()).filter(Boolean);
+  let res = intoBuild(r.out, srcs, ctxN, ctxLines);
+  // 미리 만들 때는 얇으면(나온 자리 없음 · "왜?" 2개 미만 · 문장 8개 미만) 한 번 더 써서 나은 것을 고름
+  const thin = lab === 'pre' && (intoCount(res.card) < 8 || (res.card.whys || []).length < 2 || (res.card.setting || []).length < 1);
+  if (!intoHas(res.card) || thin) {   // 근거를 원문과 다르게 옮겨 많이 버려졌으면 한 번만 다시
+    let r2 = null;
+    try { r2 = await intoLLM(env, sys, ask + '\n\n(주의: quote 에는 근거 문장의 첫머리 8~12단어를 원문 그대로 복사하세요. 요약하거나 고쳐 쓰면 그 문장은 버려집니다. setting 은 2~3문장, whys 는 질문 2~4개로 꼭 채우세요.)', opt); }
+    catch (e) { if (!intoHas(res.card)) throw e; }
+    if (r2) {
+      const res2 = intoBuild(r2.out, srcs, ctxN, ctxLines);
+      r = { ...r2, neurons: r.neurons + r2.neurons, ms: r.ms + r2.ms, tries: [...(r.tries || []), ...(r2.tries || [])] };
+      if (thin ? intoCount(res2.card) > intoCount(res.card) : res2.kept >= res.kept) res = res2;
+    }
   }
   return { card: res.card, memo: res.memo, dropped: res.dropped, meta: { model: r.model, ms: r.ms, neurons: r.neurons, inChars: ask.length, usage: r.usage, tries: r.tries } };
 }
-function intoBuild(o, srcs, ctxN) {
+function intoBuild(o, srcs, ctxN, ctxLines = []) {
   o = o || {};
   const memo = [], dropped = [];
   let kept = 0;
@@ -834,7 +848,8 @@ function intoBuild(o, srcs, ctxN) {
       if (!who) { dropped.push({ ko, quote: quote.slice(0, 120), why: '원문에 없음' }); return null; }
     }
     kept++;
-    const full = who === '본문' ? quote : expandQuote(quote, who, srcs);
+    // 본문이 근거면 그 절 전체를 (검사하는 AI와 "원문" 보기에서 앞뒤가 잘리지 않게)
+    const full = who === '본문' ? (ctxLines.find(x => koNorm(x).includes(koNorm(quote))) || quote) : expandQuote(quote, who, srcs);
     return { ko, src: [memoId(who, full)], who: [who === '본문' ? '개역개정 본문' : who] };
   };
   const lines = a => (Array.isArray(a) ? a : a && typeof a === 'object' ? [a] : []).map(line).filter(Boolean);
@@ -893,6 +908,10 @@ function intoUsed(card, memo) {
   return memo.filter(p => used.has(p.id)).map(p => ({ id: p.id, who: p.who, quote: p.quote }));
 }
 const intoHas = c => !!c && ((c.setting || []).length > 0 || (c.whys || []).length > 0);
+const intoThin = c => (c.setting || []).length < 1 || (c.whys || []).length < 1 || intoCount(c) < 8;
+const intoCount = c => !c ? 0 : (c.setting || []).length + (c.pictures || []).length + (c.flow || []).length
+  + (c.whys || []).reduce((n, w) => n + (w.a || []).length, 0) + (c.qa || []).reduce((n, w) => n + (w.a || []).length, 0)
+  + (c.debates || []).reduce((n, d) => n + (d.views || []).length, 0);
 
 
 
@@ -937,6 +956,7 @@ async function handleAsk(request, env) {
       const ck = clip(body.ck, 80).replace(/[^\w.,|:-]/g, '');
       if (!ck) return json({ error: '잘못된 요청' }, 400);
       const IK = s => `${CACHE_VER}|${s}|${ck}`;   // v1.3.7 i1~i3 · v1.3.8 j2·j3 는 쓰지 않음 (품질이 낮아 버림)
+      if (body.step === 'into-chap') return intoChap(env, body);
       if (body.step === 'into-get') {
         const hit = (await dbOn(env)) ? await sharedGet(env, IK('g3')) : null;
         return json(hit ? { ...hit, shared: true } : { miss: true });
@@ -1267,7 +1287,7 @@ const nextOf = (b, c) => (c < CH[b] ? [b, c + 1] : b < 65 ? [b + 1, 1] : null);
 
 /* ---- helloao 자료 받기 (크면 건너뜀 — 무료 Worker 는 CPU 10ms 제한) ---- */
 async function getJson(url, maxBytes = 400000) {
-  if (CRON) CRON.sub++;
+  if (CRON) CRON.sub++; else if (CRONP) CRONP.sub++;
   const r = await fetch(url);
   if (!r.ok) return null;
   const t = await r.text();
@@ -1371,8 +1391,8 @@ const keyOf = k => `${CACHE_VER}|${k}`;
 /* ---- 무엇이 이미 있는지 한 번에 확인 ---- */
 async function haveKeys(env, keys) {
   const has = new Set();
-  for (let i = 0; i < keys.length; i += 90) {
-    const part = keys.slice(i, i + 90);
+  for (let i = 0; i < keys.length; i += 45) {   // D1 은 한 질의에 값 100개까지 (두 표라 45개씩)
+    const part = keys.slice(i, i + 45);
     const qs = part.map(() => '?').join(',');
     try {
       const r = await env.DB.prepare(`SELECT k FROM ai WHERE k IN (${qs}) UNION ALL SELECT k FROM pre WHERE k IN (${qs})`).bind(...part, ...part).all();
@@ -1720,6 +1740,393 @@ async function runCron(env) {
   }
 }
 
+/* ================================================================
+   v1.3.11 📜 말씀 속으로 미리 만들기 (구글 Gemini 무료 · 서버가 1분마다 조금씩)
+   - 신약 마태복음부터 → 구약 순서로, 한 절씩 (지금과 같은 품질 · 얇으면 한 번 더)
+   - 사람들이 읽은 장의 다음 장을 먼저
+   - 무료 CPU(10ms)를 넘지 않게 여러 번에 나눔: ① 주석 받기(한 번에 2개) → ② 절마다 모으기 → ③ 4절씩 쓰고 한꺼번에 검사
+   - 하루(미국 태평양 시간) Gemini 요청 PRE_GEM_MAX 번까지만 (사람들이 그 자리에서 쓸 몫 남김)
+   ================================================================ */
+const PRE_GEM_MAX = 950;   // 두 모델 합쳐 약 1,000번 중 · 나머지는 폰에서 바로 만드는 몫
+const PRE_CHECK = 4;   // 검사는 4절씩 묶어서
+const PRE_WALL = 42000;
+const PRE_ORDER = [...Array.from({ length: 27 }, (_, i) => 39 + i), ...Array.from({ length: 39 }, (_, i) => i)]
+  .flatMap(b => Array.from({ length: CH[b] }, (_, i) => [b, i + 1]));
+// 앱(study.ts)의 INTO_COMMS · GOSPEL_COMMS 와 같게
+const PRE_COMMS = [
+  { id: 'tyndale', name: '틴데일 스터디 노트', tyn: true },
+  { id: 'john-calvin', name: '칼빈 주석', max: 4500, fb: { id: 'matthew-henry', name: '매튜 헨리 주석' } },
+  { id: 'luther', name: '루터 주석', max: 4500 },
+  { id: 'barnes', name: '반즈 노트', max: 4500, nt: true },
+  { id: 'keil-delitzsch', name: '카일·델리취 주석', max: 4500, ot: true },
+  { id: 'jamieson-fausset-brown', name: 'JFB 주석', max: 4000 },
+  { id: 'john-gill', name: '존 길 주석', max: 4000 },
+  { id: 'adam-clarke', name: '클라크 주석', max: 3500 },
+  { id: 'burkitt', name: '버킷 주석', max: 3000, nt: true },
+  { id: 'pnt', name: '피플스 신약 주석', max: 2000, nt: true },
+  { id: 'geneva', name: '제네바 성경 주', max: 2000 },
+  { id: 'lightfoot', name: '라이트풋 주석', max: 4000, gospel: true },
+  { id: 'catena', name: '교부들의 해설 (카테나 아우레아)', max: 3000, gospel: true },
+];
+const preComms = b => PRE_COMMS.filter(c => (!c.ot || b < 39) && (!c.nt || b >= 39) && (!c.gospel || (b >= 39 && b <= 42)));
+
+/* ---- Gemini 하루 횟수 (태평양 시간 자정에 다시 채워짐) ---- */
+const pday = () => { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch { return new Date(Date.now() - 8 * 36e5).toISOString().slice(0, 10); } };
+let GEMX = { d: '', s: new Set() };          // 오늘 하루 한도를 다 쓴 모델
+let GEMN = null;                             // 미리 만들기 중이면 횟수를 모았다가 끝날 때 한 번에 적음
+const gemOut = m => GEMX.d === pday() && GEMX.s.has(m);
+async function gemMarkOut(env, m) {
+  if (GEMX.d !== pday()) GEMX = { d: pday(), s: new Set() };
+  GEMX.s.add(m);
+  if (env.DB) await metaSet(env, 'gx|' + pday(), JSON.stringify([...GEMX.s]));
+}
+async function gemLoadOut(env) {
+  const d = pday();
+  try { GEMX = { d, s: new Set(JSON.parse((await metaGet(env, 'gx|' + d)) || '[]')) }; } catch { GEMX = { d, s: new Set() }; }
+}
+async function gemAdd(env, n = 1) {
+  if (GEMN) { GEMN.n += n; return; }
+  if (!env.DB) return;
+  try { await env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + ?").bind('gq|' + pday(), String(n), n).run(); } catch { /* 무시 */ }
+}
+async function gemCount(env) { return Number(await metaGet(env, 'gq|' + pday())) || 0; }
+
+/* ---- 주석에서 그 절 부분만 (앱의 excerpt · tyndaleWindow 와 같은 방식) ---- */
+function preExcerpt(items, chapter, a, max) {
+  const vs = items.filter(i => typeof i.number === 'number').sort((x, y) => x.number - y.number);
+  if (!vs.length) return '';
+  let cover = -1;
+  vs.forEach((it, i) => { if (it.number <= a) cover = i; });
+  const picked = vs.filter((it, i) => i === cover || (it.number > a && it.number <= a));
+  let text = picked.map(itemTextW).join('\n\n').replace(/\[\d+\]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length <= max) return text;
+  const lines = [...text.matchAll(/(?:^|\n)\s*(\d{1,3})\.\s/g)].map(m => ({ n: +m[1], i: m.index }));
+  let best = -1, gap = 0, lastLong = -1;
+  lines.forEach((l, k) => {
+    if (l.n !== a) return;
+    const g = (lines[k + 1]?.i ?? text.length) - l.i;
+    if (g > gap) { gap = g; best = l.i; }
+    if (g >= 400) lastLong = l.i;
+  });
+  if (lastLong >= 0) best = lastLong;
+  let start = best;
+  if (start < 0 && cover >= 0 && vs[cover].number === a) start = 0;
+  if (start < 0) {
+    const m2 = new RegExp(`(?:\\bv\\.|\\bver\\.|\\bverse)\\s*${a}\\b|\\b${chapter}:${a}\\b`, 'i').exec(text);
+    if (m2) start = Math.max(0, m2.index - 100);
+  }
+  if (start < 0) {
+    let near = -1, at = -1;
+    for (const m of text.matchAll(new RegExp(`\\b${chapter}:(\\d+)\\b|\\bv(?:er)?\\.\\s*(\\d+)\\b`, 'g'))) {
+      const n = +(m[1] || m[2]);
+      if (n <= a && n >= near) { near = n; at = m.index; }
+    }
+    if (near < 0 || a - near > 3) return '';
+    start = Math.max(0, at - 100);
+  }
+  return (start > 0 ? '… ' : '') + text.slice(start, start + max).trim() + ' …';
+}
+function preTyndale(items, a) {
+  const vs = items.filter(i => typeof i.number === 'number').sort((x, y) => x.number - y.number);
+  let cover = -1;
+  vs.forEach((it, i) => { if (it.number <= a) cover = i; });
+  const pick = vs.filter((it, i) => i === cover || (it.number >= a - 12 && it.number <= a + 3));
+  return pick.map(itemTextW).join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6500);
+}
+
+/* ---- 개역개정 본문 (빌드 때 책마다 나눈 data/kb/<책>.json) ---- */
+const KB = new Map();
+async function bookKo(env, b) {
+  if (KB.has(b)) return KB.get(b);
+  if (CRONP) CRONP.sub++;
+  const r = await env.ASSETS.fetch(new Request(`https://assets.local/data/kb/${b}.json`));
+  const j = r.ok ? await r.json().catch(() => null) : null;
+  if (Array.isArray(j)) { if (KB.size > 6) KB.clear(); KB.set(b, j); }
+  return Array.isArray(j) ? j : null;
+}
+function preCtx(bk, b, c, v) {   // 앱의 intoCtx 와 같음
+  const ch = bk[c - 1];
+  const lo = Math.max(1, v - 12), hi = Math.min(ch.length, v + 4);
+  let out = '';
+  if (lo === 1 && c > 1) { const prev = bk[c - 2]; for (let i = Math.max(1, prev.length - 3); i <= prev.length; i++) out += `${c - 1}:${i} ${prev[i - 1]}\n`; }
+  for (let i = lo; i <= hi; i++) out += `${c}:${i} ${ch[i - 1]}\n`;
+  if (hi === ch.length && bk[c]) out += `${c + 1}:1 ${bk[c][0]}\n`;
+  return out;
+}
+const intoKey = (b, c, v) => `${CACHE_VER}|g3|v|${b}.${c}.${v}`;
+const preKey = (kind, ...a) => `${CACHE_VER}|${kind}|${a.join('.')}`;
+
+/** 한 장에서 아직 없는 절 */
+async function preMissing(env, b, c, n) {
+  const keys = Array.from({ length: n }, (_, i) => intoKey(b, c, i + 1));
+  const has = await haveKeys(env, keys);
+  return Array.from({ length: n }, (_, i) => i + 1).filter(v => !has.has(intoKey(b, c, v)));
+}
+
+/* ---- 여러 절을 한 번에 검사 (검사는 짧은 일이라 묶어도 품질 차이 거의 없음) ---- */
+async function doIntoCheckMany(env, items, ov = {}) {
+  const all = [];
+  items.forEach((it, j) => {
+    const ids = new Map((it.memo || []).map(p => [p.id, p]));
+    const reg = l => { if (l && l.ko) { l.k = `K${all.length + 1}`; all.push({ l, j, ids }); } };
+    const c = it.card;
+    (c.debates || []).forEach(d => (d.views || []).forEach(reg));
+    (c.setting || []).forEach(reg); (c.whys || []).forEach(w => (w.a || []).forEach(reg));
+    (c.pictures || []).forEach(reg); (c.flow || []).forEach(reg); (c.qa || []).forEach(w => (w.a || []).forEach(reg));
+  });
+  if (!all.length) return items.map(it => ({ card: it.card, memo: [], bad: [] }));
+  const ask = all.map(({ l, ids }) => `[${l.k}] ${clip(l.ko, 500)}\n${(l.src || []).filter(x => ids.has(x)).map(x => `   · 근거 (${ids.get(x).who}): ${ids.get(x).quote}`).join('\n')}`).join('\n\n');
+  const r = await intoLLM(env, ov.c || INTO_C_PROMPT, ask, { max_tokens: Number(ov.cmax) || 8000, effort: ov.ceffort || 'low', models: intoModels({ models: ov.cmodels, model: ov.cmodel }, INTO_CMODELS) });
+  const bad = new Set((Array.isArray(r.out?.bad) ? r.out.bad : []).map(x => String(x?.id || '').trim().toUpperCase()));
+  return items.map(it => { const out = intoClean(it.card, bad); return { card: out, memo: intoUsed(out, it.memo || []), checked: r.model }; });
+}
+
+/* ---- 미리 만들기 한 번 (cron 1분마다) ---- */
+let CRONP = null;
+async function preStep(env, st, ov) {
+  let job = st.job;
+  if (!job) {
+    job = await prePick(env, st);
+    if (!job) return false;
+    st.job = job;
+    await metaSet(env, 'pjob', JSON.stringify(job));
+  }
+  const { b, c } = job;
+  const list = preComms(b);
+  // ① 주석 받기 (한 번 깰 때 하나 · 장 하나 = 주석마다 파일 하나)
+  if (job.i < list.length) {
+    if (st.heavy >= st.ph) return false;
+    st.heavy++;
+    // CPU 한도 등으로 중간에 끊겨도 같은 주석에서 막히지 않게: 시도 횟수를 먼저 적어 둠 (3번째면 그 주석은 건너뜀)
+    job.at = job.atI === job.i ? (job.at || 0) + 1 : 1; job.atI = job.i;
+    if (job.at > 2) { st.log.push(`건너뜀 ${b}.${c} ${list[job.i].name}`); job.i++; await metaSet(env, 'pjob', JSON.stringify(job)); return true; }
+    await metaSet(env, 'pjob', JSON.stringify(job));
+    const cm = list[job.i];
+    const row = { t: {} };   // 절 → [주석 이름, 그 절 부분]
+    for (const s of cm.fb ? [cm, cm.fb] : [cm]) {   // 그 절이 없으면 대신할 주석(칼빈 → 매튜 헨리)에서
+      const need = job.miss.filter(v => !row.t[v]);
+      if (!need.length) break;
+      const j = await getJson(`${HELLOAO}/c/${s.id}/${USFM_[b]}/${c}.json`, 2500000).catch(() => null);
+      const items = Array.isArray(j?.chapter?.content) ? j.chapter.content : null;
+      if (!items) continue;
+      const nums = items.filter(i => typeof i.number === 'number').map(i => i.number);
+      for (const v of need) {
+        let t = '';
+        if (cm.tyn) t = preTyndale(items, v);
+        else if (nums.some(n => n <= v && n >= v - 8)) t = preExcerpt(items, c, v, cm.max);
+        if (t.length > 40) row.t[v] = [s.name, t];
+      }
+    }
+    // 절마다 한 줄씩 저장 · 주석 순서대로 덧붙임 (쓸 때는 그 절 줄만 읽으면 되게)
+    const ups = Object.entries(row.t).map(([v, x]) => env.DB.prepare("INSERT INTO ai (k, v, t) VALUES (?, json_array(json(?)), ?) ON CONFLICT(k) DO UPDATE SET v = json_insert(v, '$[#]', json(?))")
+      .bind(preKey('pv', b, c, v), JSON.stringify(x), Date.now(), JSON.stringify(x)));
+    if (ups.length) await env.DB.batch(ups);
+    st.log.push(`src ${b}.${c} ${cm.name} ${Object.keys(row.t).length}`);
+    job.i++;
+    await metaSet(env, 'pjob', JSON.stringify(job));
+    return true;
+  }
+  // ② 책 소개 (책마다 한 번)
+  if (!job.intro) {
+    const ik = preKey('pi', b);
+    if (!(await sharedGet(env, ik))) {
+      if (st.heavy >= st.ph) return false;
+      st.heavy++;
+      let t = '';
+      for (const id of ['tyndale', 'jamieson-fausset-brown']) {
+        const j = await getJson(`${HELLOAO}/c/${id}/${USFM_[b]}/1.json`, 2500000).catch(() => null);
+        t = String(j?.book?.introduction || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        if (t.length > 40) break;
+      }
+      await sharedPut(env, ik, { t: t.slice(0, 5000) });
+    }
+    job.intro = 1;
+    await metaSet(env, 'pjob', JSON.stringify(job));
+  }
+  // ③ 한 번 깰 때 한 가지만: 한 절 쓰기(얇으면 한 번 더) 또는 써 둔 4절을 한꺼번에 검사 → 저장
+  //    (무료 Worker 는 한 번에 CPU 10ms 라서 잘게 나눔 · 분당 요청 수 한도에도 넉넉)
+  if (st.wrote) return false;
+  if (GEMN && GEMN.n >= st.gemMax) { st.log.push('오늘 Gemini 몫 다 씀'); st.stop = true; return false; }
+  job.done = job.done || []; job.fail = job.fail || {}; job.pend = job.pend || [];
+  const todo = job.miss.filter(v => !job.done.includes(v) && !job.pend.includes(v) && (job.fail[v] || 0) < 3);   // (구글이 붐비면 503 · 세 번까지)
+  const allOut = () => ov.models.every(m => gemOut(m));
+  if (job.pend.length >= PRE_CHECK || (job.pend.length && !todo.length)) {
+    st.wrote = true;
+    const vs = job.pend.slice(0, PRE_CHECK);
+    const ks = vs.map(v => preKey('pw', b, c, v));
+    const rows = (await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).all()).results || [];
+    const byK = new Map(rows.map(r => { try { return [r.k, JSON.parse(r.v)]; } catch { return [r.k, null]; } }));
+    const items = vs.map((v, i) => ({ v, w: byK.get(ks[i]) })).filter(x => x.w && x.w.card);
+    const pks = vs.map(v => preKey('pp', b, c, v));   // 검사 뒤 얇아서 다시 쓴 절이면 앞의 것
+    const prevRows = job.re && vs.some(v => job.re[v]) ? (await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${pks.map(() => '?').join(',')})`).bind(...pks).all()).results || [] : [];
+    const prev = new Map(prevRows.map(r => { try { return [r.k, JSON.parse(r.v)]; } catch { return [r.k, null]; } }));
+    let checked = null;
+    job.ctry = (job.ctry || 0) + 1;   // 먼저 적어 둠 (끊겨도 두 번까지만)
+    await metaSet(env, 'pjob', JSON.stringify(job));
+    try { if (items.length && job.ctry <= 2) checked = await doIntoCheckMany(env, items.map(x => x.w), ov); }
+    catch (e) { st.log.push('검사 실패 ' + String(e?.message || e).slice(0, 60)); if (allOut()) { job.ctry--; await metaSet(env, 'pjob', JSON.stringify(job)); return false; } }
+    if (items.length && !checked && job.ctry < 2) return true;   // 검사를 못 했으면 다음에 다시 (두 번째도 실패하면 그 절들은 누를 때 만듦)
+    job.ctry = 0;
+    const puts = [];
+    vs.forEach(v => { job.pend = job.pend.filter(x => x !== v); });
+    job.re = job.re || {};
+    let saved = 0;
+    const again = [];
+    items.forEach((x, i) => {
+      let r = checked?.[i];
+      const p0 = prev.get(preKey('pp', b, c, x.v));
+      if (p0 && (!r || intoCount(p0.card) > intoCount(r.card))) r = p0;   // 두 번 쓴 것 중 검사 뒤 더 알찬 것
+      if (r && intoThin(r.card) && !job.re[x.v]) {   // 검사에서 많이 걸러져 얇아졌으면 한 번 더 씀
+        job.re[x.v] = 1; again.push(x.v);
+        puts.push(env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(preKey('pp', b, c, x.v), JSON.stringify({ card: r.card, memo: r.memo }), Date.now()));
+        return;
+      }
+      if (!r || !intoHas(r.card)) { job.fail[x.v] = 9; return; }
+      puts.push(env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(intoKey(b, c, x.v), JSON.stringify({ card: r.card, memo: r.memo, pre: 1 }), Date.now()));
+      job.done.push(x.v); saved++;
+    });
+    puts.push(env.DB.prepare(`DELETE FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks));
+    const donePrev = vs.filter(v => prev.has(preKey('pp', b, c, v))).map(v => preKey('pp', b, c, v));
+    if (donePrev.length) puts.push(env.DB.prepare(`DELETE FROM ai WHERE k IN (${donePrev.map(() => '?').join(',')})`).bind(...donePrev));
+    try { await env.DB.batch(puts); } catch (e) { st.log.push('저장 실패 ' + String(e?.message || e).slice(0, 60)); }
+    st.made += saved;
+    st.log.push(`검사·저장 ${b}.${c}: ${vs.join(',')} → ${saved}절${again.length ? ' (얇아서 다시 씀: ' + again.join(',') + ')' : ''}`);
+    await metaSet(env, 'pjob', JSON.stringify(job));
+    return true;
+  }
+  if (!todo.length) {   // 이 장 끝
+    await markPre(env, `pf:${b}.${c}`, Date.now());
+    await preClear(env, b, c, job.miss);
+    st.log.push(`장 끝 ${b}.${c} (${job.done.length}/${job.miss.length}절)`);
+    st.job = null;
+    await metaSet(env, 'pjob', '');
+    return true;
+  }
+  st.wrote = true;
+  const now = todo.slice(0, st.k);
+  const pvk = now.map(v => preKey('pv', b, c, v));
+  const pvRows = (await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${pvk.map(() => '?').join(',')})`).bind(...pvk).all()).results || [];
+  const pv = new Map(pvRows.map(r => { try { return [r.k, JSON.parse(r.v)]; } catch { return [r.k, []]; } }));
+  const intro = (await sharedGet(env, preKey('pi', b)))?.t || '';
+  const bk = await bookKo(env, b);
+  if (!bk || !bk[c - 1]) { st.log.push(`본문 없음 ${b}.${c}`); st.job = null; await metaSet(env, 'pjob', ''); return true; }
+  const label = `${KO_NAME[b]} ${c}:`;
+  now.forEach(v => { job.fail[v] = (job.fail[v] || 0) + 1; });   // 먼저 적어 둠 (끊겨도 같은 절에서 막히지 않게 · 두 번까지)
+  await metaSet(env, 'pjob', JSON.stringify(job));
+  const written = await Promise.all(now.map(async v => {
+    const seen = new Set();   // (다시 돈 경우 같은 주석이 두 번 붙었을 수 있어 하나만)
+    const sources = (pv.get(preKey('pv', b, c, v)) || []).filter(x => Array.isArray(x) && !seen.has(x[0]) && seen.add(x[0])).map(x => ({ who: x[0], text: x[1] }));
+    if (sources.length < 2) return { v, skip: true };
+    try {
+      const w = await doIntoWrite(env, { q: label + v, text: bk[c - 1][v - 1], ctx: preCtx(bk, b, c, v), intro, sources }, ov, 'pre');
+      return intoHas(w.card) ? { v, w } : { v, fail: true };
+    } catch (e) { return { v, fail: true, err: String(e?.message || e).slice(0, 80) }; }
+  }));
+  const puts = [];
+  for (const x of written) {
+    if (x.skip) job.done.push(x.v);   // 주석이 거의 없는 절은 건너뜀 (누르면 그 자리에서 만듦)
+    if (x.skip || x.w) delete job.fail[x.v];
+    if (x.w) { job.pend.push(x.v); puts.push(env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(preKey('pw', b, c, x.v), JSON.stringify({ card: x.w.card, memo: x.w.memo }), Date.now())); }
+    else if (x.fail && allOut()) job.fail[x.v]--;   // 하루 한도 때문이면 실패로 세지 않음
+  }
+  if (puts.length) await env.DB.batch(puts);
+  st.log.push(`쓰기 ${b}.${c}: ${written.map(x => x.v + (x.w ? `(${intoCount(x.w.card)}문장${(x.w.meta?.tries || []).length > 1 ? '·다시' : ''})` : x.skip ? '-자료부족' : '✗' + (x.err || ''))).join(',')}`);
+  await metaSet(env, 'pjob', JSON.stringify(job));
+  return true;
+}
+/** 다음에 만들 장: ① 최근 읽은 장의 다음 장 → ② 신약부터 차례로 */
+async function prePick(env, st) {
+  const cands = [];
+  try {
+    const rows = (await env.DB.prepare('SELECT k FROM reads WHERE t > ? ORDER BY t DESC LIMIT 8').bind(Date.now() - 3 * 864e5).all()).results || [];
+    const seen = new Set();
+    for (const r of rows) {
+      const [b, c] = r.k.split('.').map(Number);
+      for (const x of [[b, c], nextOf(b, c)]) if (x && !seen.has(x.join('.'))) { seen.add(x.join('.')); cands.push({ b: x[0], c: x[1] }); }
+    }
+  } catch { /* 무시 */ }
+  let cur = Number(await metaGet(env, 'pcur')) || 0;
+  for (let tries = 0; tries < 6; tries++) {
+    let t = cands.shift();
+    const fromScan = !t;
+    if (fromScan) { if (cur >= PRE_ORDER.length) return null; t = { b: PRE_ORDER[cur][0], c: PRE_ORDER[cur][1] }; }
+    const done = await haveKeys(env, [`pf:${t.b}.${t.c}`]);
+    if (fromScan) { cur++; await metaSet(env, 'pcur', cur); }
+    if (done.size) continue;
+    const bk = await bookKo(env, t.b);
+    const n = bk?.[t.c - 1]?.length || 0;
+    if (!n) continue;
+    const miss = await preMissing(env, t.b, t.c, n);
+    if (!miss.length) { await markPre(env, `pf:${t.b}.${t.c}`, Date.now()); continue; }
+    await preClear(env, t.b, t.c, miss);   // 앞서 하다 만 자료가 남아 있으면 지움
+    st.log.push(`장 시작 ${t.b}.${t.c} (${miss.length}절)`);
+    return { b: t.b, c: t.c, miss, i: 0, done: [], fail: {} };
+  }
+  return null;
+}
+async function preClear(env, b, c, vs) {
+  for (let i = 0; i < vs.length; i += 30) {
+    const ks = vs.slice(i, i + 30).flatMap(v => [preKey('pv', b, c, v), preKey('pw', b, c, v), preKey('pp', b, c, v)]);
+    try { await env.DB.prepare(`DELETE FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).run(); } catch { /* 무시 */ }
+  }
+}
+async function runPre(env) {
+  if (!env.GEMINI_KEY || !env.DB || !env.ASSETS) return;
+  const st = { sub: 0, heavy: 0, made: 0, log: [], k: 1, ph: 1 };
+  env = { ...env, DB: countingDB(env.DB, st) };
+  dbReady = false;
+  if (!(await dbOn(env))) return;
+  const now = Date.now();
+  if (Number(await metaGet(env, 'plock')) > now - 90e3) return;
+  if ((await metaGet(env, 'pstop')) === pday()) return;
+  if ((await metaGet(env, 'poff')) === '1') return;   // 시험용 끄기
+  await metaSet(env, 'plock', now);
+  await gemLoadOut(env);
+  CRONP = st; GEMN = { n: 0 };
+  try {
+    const used = await gemCount(env);
+    st.gemMax = PRE_GEM_MAX - used;
+    if (st.gemMax <= 0) { st.log.push('오늘 Gemini 몫 다 씀'); return; }
+    // 누가 지금 읽는 중이면(3분 안에 읽은 기록) 폰이 쓸 몫을 남기려고 조금만
+    const job = await metaGet(env, 'pjob');
+    try { st.job = job ? JSON.parse(job) : null; } catch { st.job = null; }
+    const cfg = await intoCfg(env);
+    const gem = a => (Array.isArray(a) && a.length ? a : null)?.map(String).filter(m => /^gemini-/.test(m));
+    // 미리 만들기는 구글 Gemini 만 (Cloudflare 무료 한도는 폰에서 쓸 몫으로 남김)
+    st.k = Math.min(4, Number(cfg.pk) || 1); st.ph = Math.min(3, Number(cfg.ph) || 1);   // 한 번에 쓸 절 수 · 받을 주석 수 (D1 cfg|into 로 조절)
+    const ov = { ...cfg, models: gem(cfg.models) || INTO_CMODELS.filter(m => /^gemini-/.test(m)), cmodels: gem(cfg.cmodels) || INTO_CMODELS.filter(m => /^gemini-/.test(m)) };
+    for (let i = 0; i < 20 && Date.now() - now < PRE_WALL && st.sub <= 34 && !st.stop; i++) {
+      if (!(await preStep(env, st, ov))) break;
+    }
+    if (ov.models.every(m => gemOut(m))) { await metaSet(env, 'pstop', pday()); st.log.push('Gemini 하루 한도 → 내일'); }
+  } catch (e) {
+    st.log.push('오류: ' + String(e?.message || e).slice(0, 120));
+  } finally {
+    const n = GEMN.n; CRONP = null; GEMN = null;
+    if (n) await gemAdd(env, n);
+    await metaSet(env, 'plock', 0);
+    await metaSet(env, 'plast', JSON.stringify({ t: new Date(now).toISOString(), ms: Date.now() - now, sub: st.sub + 2, made: st.made, gem: n, log: st.log.slice(0, 20) }));
+  }
+}
+
+/** 📖 장을 펴면: 이 장에서 이미 만들어진 말씀 속으로를 한꺼번에 (폰에 저장해 두면 누르는 즉시 열림) */
+async function intoChap(env, body) {
+  const b = Number(body.b), c = Number(body.c), n = Math.min(Number(body.n) || 0, 176);
+  if (!(b >= 0 && b <= 65 && c >= 1 && c <= CH[b] && n >= 1) || !(await dbOn(env))) return json({ cards: {} });
+  const cards = {};
+  for (let i = 1; i <= n; i += 90) {
+    const vs = Array.from({ length: Math.min(90, n - i + 1) }, (_, j) => i + j);
+    try {
+      const r = await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${vs.map(() => '?').join(',')})`).bind(...vs.map(v => intoKey(b, c, v))).all();
+      for (const row of r.results || []) {
+        const v = Number(row.k.split('.').pop());
+        try { const x = JSON.parse(row.v); if (intoHas(x.card)) cards[v] = { card: x.card, memo: x.memo || [] }; } catch { /* 무시 */ }
+      }
+    } catch { /* 무시 */ }
+  }
+  return json({ cards });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1737,12 +2144,23 @@ export default {
       if (!db) return json({ ok: true, ai: !!env.AI, shared: false });
       let made = 0;
       try { made = Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM pre WHERE t >= ?').bind(Date.parse(today())).first())?.n) || 0; } catch { /* 무시 */ }
-      return json({ ok: true, ai: !!env.AI, shared: true, spentToday: Math.round(await spentToday(env)), preToday: made, lastCron: JSON.parse((await metaGet(env, 'last')) || 'null') });
+      // v1.3.11 말씀 속으로 미리 만들기 진행 상황
+      const pre = {};
+      try {
+        pre.versesReady = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|g3|`, `${CACHE_VER}|g3}`).first())?.n) || 0;
+        pre.chaptersDone = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM pre WHERE k >= 'pf:' AND k < 'pf;'").first())?.n) || 0;
+        pre.geminiToday = Number(await metaGet(env, 'gq|' + pday())) || 0;
+        const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');
+        if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
+        pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
+      } catch { /* 무시 */ }
+      return json({ ok: true, ai: !!env.AI, shared: true, gemini: !!env.GEMINI_KEY, spentToday: Math.round(await spentToday(env)), preToday: made, lastCron: JSON.parse((await metaGet(env, 'last')) || 'null'), pre });
     }
     return env.ASSETS.fetch(request);
   },
   // 🌙 저녁 미리 만들기 — wrangler.jsonc 의 "triggers" 시간에 Cloudflare가 부름
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runCron(env));
+    if (event.cron === '* * * * *') ctx.waitUntil(runPre(env));   // v1.3.11 말씀 속으로 미리 만들기 (1분마다)
+    else ctx.waitUntil(runCron(env));
   },
 };

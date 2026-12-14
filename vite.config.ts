@@ -43,6 +43,9 @@ function flatAssets(): Plugin {
       for (const [out, src] of Object.entries(ASSETS)) {
         this.emitFile({ type: 'asset', fileName: out, source: fs.readFileSync(src) });
       }
+      // v1.3.11 서버의 "말씀 속으로 미리 만들기"가 읽는 책별 본문 (폰에는 받지 않음)
+      const bible = JSON.parse(fs.readFileSync('nkrv.json', 'utf8'));
+      bible.forEach((bk: unknown, i: number) => this.emitFile({ type: 'asset', fileName: `data/kb/${i}.json`, source: JSON.stringify(bk) }));
       // 설정 화면에서 "최신 버전"을 확인할 때 쓰는 파일
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: pkg.version, buildTime: BUILD_TIME }) });
     },
@@ -82,7 +85,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,json}'],
-        globIgnores: ['version.json', 'data/tr-*.json', 'sw-extra.js'],
+        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'sw-extra.js'],
         importScripts: ['/sw-extra.js'],
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

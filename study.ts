@@ -689,6 +689,20 @@ function intoCtx(data: BibleData, book: number, chapter: number, v: number[]): s
   return out;
 }
 export const intoHas = (x?: IntoAi | null) => !!x && !!x.card && (x.card.setting?.length > 0 || x.card.whys?.length > 0);
+/** v1.3.11 장을 펴면: 서버가 미리 만들어 둔 이 장의 말씀 속으로를 한꺼번에 받아 폰에 저장 → 절을 누르는 즉시 (인터넷 없어도) 열림 */
+const intoChapAt = new Map<string, number>();
+export function prefetchIntoChap(book: number, chapter: number, n: number) {
+  const ck = `${book}.${chapter}`;
+  if (!navigator.onLine || !n || Date.now() - (intoChapAt.get(ck) || 0) < 10 * 60e3) return;   // 같은 장은 10분에 한 번만
+  intoChapAt.set(ck, Date.now());
+  const need = Array.from({ length: n }, (_, i) => i + 1).filter(v => !intoHas(cacheGet<IntoAi>(NS.into, `${book}:${chapter}:${v}`)));
+  if (!need.length) return;
+  ask<{ cards?: Record<string, IntoAi> }>({ step: 'into-chap', q: 'x', ck: `c|${ck}`, b: book, c: chapter, n })
+    .then(r => {
+      for (const v of need) { const x = r.cards?.[v]; if (x && intoHas(x)) cacheSet(NS.into, `${book}:${chapter}:${v}`, { card: x.card, memo: x.memo || [] }); }
+    })
+    .catch(() => intoChapAt.delete(ck));
+}
 export async function askInto(data: BibleData, book: number, chapter: number, verses: number[], signal: AbortSignal, phase: (p: string) => void): Promise<IntoAi> {
   const v = [...verses].sort((a, b) => a - b);
   const label = passageLabel(book, chapter, v);
@@ -704,7 +718,7 @@ export async function askInto(data: BibleData, book: number, chapter: number, ve
   if (signal.aborted) throw new Error('취소됨');
   if (sources.length < 2) throw new Error('주석 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요');
   const text = verseText(data, book, chapter, v), ctx = intoCtx(data, book, chapter, v);
-  phase(`주석 ${sources.length}가지를 꼼꼼히 읽고 풀어 쓰는 중… (2/3) · 처음 여는 구절은 1~2분 걸려요`);
+  phase(`주석 ${sources.length}가지를 꼼꼼히 읽고 풀어 쓰는 중… (2/3) · 아직 미리 만들어 두지 않은 구절이라 20초쯤 걸려요`);
   const w = await ask<{ card: IntoCard; memo: IntoMemo[] }>({ step: 'into-w', q: label, text, ctx, intro, sources, ck }, signal);
   if (!intoHas(w)) throw new Error('이 구절을 풀어 줄 자료가 모자랍니다');
   phase('한 문장씩 근거를 확인하는 중… (3/3)');

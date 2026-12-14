@@ -495,7 +495,7 @@ function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase
       {st.state === 'loading' && !c && (
         <>
           <Waiting text={st.phase || '준비 중…'} />
-          <p className="desc small muted into-wait-note">처음 여는 구절은 1~2분 걸립니다 · 한 번 만들면 다음부터 바로 나옵니다</p>
+          <p className="desc small muted into-wait-note">아직 미리 만들어 두지 않은 구절이라 20초쯤 걸립니다 · 한 번 만들면 다음부터 바로 나옵니다</p>
         </>
       )}
       {st.state === 'error' && !c && <div className="ai-err">⚠️ {st.err} <button className="link-btn" onClick={st.again}>다시 시도</button></div>}

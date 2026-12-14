@@ -14,6 +14,7 @@ import { BackgroundCard, BookIntro, ChapSummary, ChapterMore } from './ChapterTo
 import { WordBox } from './Words';
 import { getHeads, Head } from './headings';
 import { pingRead } from './paras';
+import { prefetchIntoChap } from './study';
 
 interface Props { index: number; data: BibleData; active: boolean; }
 
@@ -76,8 +77,10 @@ export default function Reader({ index, data, active }: Props) {
   useEffect(() => {
     if (!active) return;
     const t = setTimeout(() => pingRead(book, chapter), 5000);
-    return () => clearTimeout(t);
-  }, [active, book, chapter]);
+    // 📖 말씀 속으로: 이 장에서 미리 만들어진 것을 받아 둠 (넘겨 보기만 하는 장은 빼려고 0.8초 뒤)
+    const t2 = setTimeout(() => prefetchIntoChap(book, chapter, verses.length), 800);
+    return () => { clearTimeout(t); clearTimeout(t2); };
+  }, [active, book, chapter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
