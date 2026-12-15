@@ -36,7 +36,7 @@ export default function Reader({ index, data, active }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [flashV, setFlashV] = useState<number | undefined>();
   const [studyOpen, setStudyOpen] = useState<number[] | null>(null);
-  const [studyTab, setStudyTab] = useState<'explain' | 'xref'>('explain');
+  const [studyTab, setStudyTab] = useState<'explain' | 'xref' | 'lex'>('explain');
   /* 절을 짧게 누르면 아래에서 올라오는 해설 카드 */
   const [cardV, setCardV] = useState<number | null>(null);
   const [bgOpen, setBgOpen] = useState(false);
@@ -414,15 +414,6 @@ export default function Reader({ index, data, active }: Props) {
   }, [cardV]);
   const shownSel = useMemo(() => (cardV !== null ? [cardV] : selected), [cardV, selected]);
   const closeCard = () => { setCardV(null); };
-  const cardActions = cardV === null ? null : (
-    <div className="selbar-actions">
-      <button onClick={() => doCopy([cardV], true)}>복사</button>
-      <button onClick={() => doBookmark([cardV], true)}>북마크</button>
-      <button className={isHl([cardV]) ? 'hl-on' : ''} onClick={() => doHighlight([cardV], true)}>{isHl([cardV]) ? '형광펜 지우기' : '형광펜'}</button>
-      <button onClick={() => doMemorize([cardV], true)}>암송</button>
-      <button onClick={closeCard}>닫기</button>
-    </div>
-  );
 
   const sortedSel = [...selected].sort((a, b) => a - b);
   const chapUnit = isPsalm ? '편' : '장';
@@ -479,6 +470,7 @@ export default function Reader({ index, data, active }: Props) {
               <button className={isHl(selected) ? 'hl-on' : ''} onClick={() => doHighlight()}><Ico d="M4 20h7M14 4l6 6-9 9H5v-6z" />{isHl(selected) ? '형광펜 지우기' : '형광펜'}</button>
               <button onClick={() => { setStudyTab('xref'); setStudyOpen(sortedSel); clearSel(); }}><Ico d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />관련 구절</button>
               <button onClick={() => { setStudyTab('explain'); setStudyOpen(sortedSel); clearSel(); }}><Ico d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />해설</button>
+              <button onClick={() => { setStudyTab('lex'); setStudyOpen(sortedSel); clearSel(); }}><Ico d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h5" />낱말·인물</button>
               <button onClick={() => doMemorize()}><Ico d="M4 5h16v12H4zM8 21h8M12 17v4M8 10h8M8 13h5" />암송</button>
             </div>
         </div>
@@ -512,7 +504,7 @@ export default function Reader({ index, data, active }: Props) {
       {cardV !== null && (
         <StudyView data={data} book={book} chapter={chapter} verses={[cardV]} page={index} onClose={closeCard}
           sheet={{
-            actions: cardActions,
+            actions: null,
             onPrev: cardV > 1 ? () => { setCardV(cardV - 1); } : undefined,
             onNext: cardV < verses.length ? () => { setCardV(cardV + 1); } : undefined,
           }} />
