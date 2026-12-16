@@ -1044,3 +1044,42 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 
 /* v1.3.13 📚 주석풀이 접기 칸 안: 카드 테두리를 겹치지 않게 */
 .fold-body .ai-card.cm-in { border: none; background: none; padding: 2px 0 0; margin: 0; }
+
+/* ================= v1.3.14 📜 원문 해석 (신약 헬라어) ================= */
+.gnt { padding: 2px 0 0; }
+.gnt-verse + .gnt-verse { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.gnt-vno { font-size: calc(var(--desc) * .8); color: var(--accent); font-weight: 700; margin: 0 0 2px; }
+.gnt-words { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: flex-start; }
+.gw { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 4px 4px; border-radius: 8px; background: none; color: var(--text); line-height: 1.15; max-width: 100%; }
+.gw:active { background: var(--accent-soft); }
+.gw-g { font-family: "SBL Greek", "Gentium Plus", "Noto Serif", "Times New Roman", serif; font-size: 21px; white-space: nowrap; }
+.gw-k { font-size: calc(var(--desc) * .78); color: var(--text); opacity: .85; margin-top: 2px; text-align: center; max-width: 9em; word-break: keep-all; }
+.gw-k.en { font-style: italic; opacity: .6; }
+.gw-t { font-size: calc(var(--desc) * .62); color: var(--accent); margin-top: 1px; white-space: nowrap; }
+.gw.gx { opacity: .55; border: 1px dashed var(--line); }
+.gw-dag { font-style: normal; color: var(--accent); margin-right: 1px; font-size: .8em; vertical-align: super; }
+.gw.gv .gw-g { text-decoration: underline dotted var(--accent); text-underline-offset: 4px; }
+.gnt-notes { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+.gnt-nh { font-weight: 700; font-size: calc(var(--desc) * .85); margin-bottom: 2px; }
+.gnt-n { margin: 2px 0; font-size: calc(var(--desc) * .85); line-height: 1.5; }
+.gnt-foot { margin-top: 10px; font-size: calc(var(--desc) * .7); color: var(--muted); line-height: 1.45; }
+.gnt-eds { display: block; margin-top: 3px; }
+.gnt-wait, .gnt-err { color: var(--muted); padding: 6px 0; font-size: calc(var(--desc) * .85); }
+/* 사전 창 */
+.lexpop-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; justify-content: center; }
+.lexpop { position: relative; width: 100%; max-width: 640px; max-height: 78vh; overflow-y: auto; overscroll-behavior: contain; background: var(--card, var(--bg)); color: var(--text); border-radius: 16px 16px 0 0; padding: 14px 16px 22px; box-shadow: 0 -8px 30px rgba(0, 0, 0, .35); animation: sheetUp .18s ease-out; font-size: var(--desc); line-height: 1.5; }
+[data-theme="dark"] .lexpop { background: #1d2b4a; border-top: 2px solid #e0a07a; }
+.lexpop-x { position: absolute; right: 8px; top: 6px; width: 38px; height: 38px; font-size: 20px; color: var(--muted); background: none; }
+.lexpop-g { font-family: "SBL Greek", "Gentium Plus", "Noto Serif", "Times New Roman", serif; font-size: 30px; line-height: 1.2; padding-right: 40px; }
+.lexpop-lem { margin: 4px 0 8px; color: var(--muted); }
+.lexpop-lem b { font-family: "SBL Greek", "Gentium Plus", "Noto Serif", serif; color: var(--text); font-size: 1.15em; font-weight: 600; }
+.lexpop-tr { font-style: italic; }
+.lexpop-sn { font-family: ui-monospace, monospace; font-size: .85em; margin-left: 4px; }
+.lexpop-row { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.lexpop-row > span { flex: none; width: 3.6em; color: var(--accent); font-weight: 700; }
+.lexpop-row > div { flex: 1; min-width: 0; }
+.lexpop-var { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; font-size: .92em; }
+.lexpop-en-btn { margin-top: 10px; padding: 6px 0; color: var(--accent); font-weight: 600; background: none; }
+.lexpop-en { font-size: .88em; color: var(--muted); }
+.lexpop-def { white-space: pre-wrap; margin-top: 4px; }
+.lexpop-src { margin-top: 6px; font-size: .9em; }

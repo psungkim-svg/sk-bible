@@ -10,6 +10,8 @@ import { PtList } from './Pt';
 import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
 import { useBackClose } from './utils';
+import OrigBox from './Gnt';
+import { hasGnt } from './gnt';
 import { Chev } from './ToolIcons';
 
 type TabId = 'explain' | 'xref' | 'lex';
@@ -378,8 +380,8 @@ function QaItem({ x }: { x: GQa }) {
   );
 }
 
-/* 💡 해설 탭 순서 (v1.3.13 · 해설 개편 1단계)
-   📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
+/* 💡 해설 탭 순서 (v1.3.14 · 해설 개편 2단계: 📜 원문 해석을 맨 위에)
+   📜 원문 해석 (신약만) → 📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
    다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
@@ -391,7 +393,14 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
   const debates = card ? realDebates(card.debates.map(d => ({ issue: d.issue, views: d.views.map(x => ({ who: x.who.map(shortWho).join(' · '), ko: x.ko, en: quotesOf([x], memo).map(q => q.quote).join(' ') })) }))) : [];
   return (
     <>
-      {/* 📚 주석풀이 — 지금은 펼쳐 둠 (원문 해석 · 말씀 이해하기가 생기면 접음) */}
+      {/* 📜 원문 해석 (신약) — 맨 위에 펼쳐 둠 · AI 없이 바로 · 인터넷 없이도 (v1.3.14) */}
+      {hasGnt(book) && (
+        <Fold title="📜 원문 해석" note="헬라어 낱말 · 누르면 사전" open>
+          <OrigBox book={book} chapter={chapter} verses={verses} kor={kor} />
+        </Fold>
+      )}
+
+      {/* 📚 주석풀이 — 지금은 펼쳐 둠 (말씀 이해하기가 생기면 접음) */}
       <Fold title="📚 주석풀이" note="주석 10가지 바탕 · 문장마다 출처" open>
         <div className="ai-card deep ex-main cm-in">
           {/* ⚖️ 해석이 갈리는 곳 — 있으면 맨 위 */}

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const BUILD_TIME = new Date().toISOString();
@@ -46,6 +47,11 @@ function flatAssets(): Plugin {
       // v1.3.11 서버의 "말씀 속으로 미리 만들기"가 읽는 책별 본문 (폰에는 받지 않음)
       const bible = JSON.parse(fs.readFileSync('nkrv.json', 'utf8'));
       bible.forEach((bk: unknown, i: number) => this.emitFile({ type: 'asset', fileName: `data/kb/${i}.json`, source: JSON.stringify(bk) }));
+      // v1.3.14 📜 원문 해석 (신약 헬라어 · STEP Bible CC BY 4.0) — gnt.json.gz 를 풀어 책마다 · 사전 · 영어 뜻풀이로 나눔 (폰에 미리 받아 둠)
+      const gnt = JSON.parse(zlib.gunzipSync(fs.readFileSync('gnt.json.gz')).toString('utf8'));
+      for (const [b, chs] of Object.entries(gnt.books)) this.emitFile({ type: 'asset', fileName: `data/gnt/${b}.json`, source: JSON.stringify(chs) });
+      this.emitFile({ type: 'asset', fileName: 'data/gnt/lex.json', source: JSON.stringify(gnt.lex) });
+      for (let i = 0; i * 600 < gnt.defs.length; i++) this.emitFile({ type: 'asset', fileName: `data/gnt/def/${i}.json`, source: JSON.stringify(gnt.defs.slice(i * 600, i * 600 + 600)) });
       // 설정 화면에서 "최신 버전"을 확인할 때 쓰는 파일
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: pkg.version, buildTime: BUILD_TIME }) });
     },
