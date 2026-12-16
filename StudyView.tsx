@@ -3,7 +3,7 @@ import { BibleData } from './bible';
 import { goTo } from './store';
 import { parseRef } from './bible';
 import {
-  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, runDeepVerse, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, COMMENTARY_SHORT, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
+  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
   XRef, xrefLabel, XREF_MB, xrefReady, xrefText,
 } from './study';
 import { PtList } from './Pt';
@@ -378,8 +378,10 @@ function QaItem({ x }: { x: GQa }) {
   );
 }
 
-/* 💡 해설 탭 순서 (v1.3.7): (⚖️ 해석이 갈리는 곳이 있으면 맨 위) → 📜 말씀 속으로 → ❓ 궁금증 풀이(접힘) → 💬 묻기 → 📖 번역 비교(버튼) → 🔎 더 알아보기(버튼: 주석가별 · 출처)
-   ⚖️ · 📜 · ❓ 는 한 번에 만듦 (주석 10가지 → 조사 → 작성 → 검사). 🔎 주석가별은 버튼을 열 때만 만듦 (무료 한도 아끼기) */
+/* 💡 해설 탭 순서 (v1.3.13 · 해설 개편 1단계)
+   📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
+   옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
+   다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
   void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
@@ -389,19 +391,21 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
   const debates = card ? realDebates(card.debates.map(d => ({ issue: d.issue, views: d.views.map(x => ({ who: x.who.map(shortWho).join(' · '), ko: x.ko, en: quotesOf([x], memo).map(q => q.quote).join(' ') })) }))) : [];
   return (
     <>
-      <div className="ai-card deep ex-main">
-        {/* ⚖️ 해석이 갈리는 곳 — 있으면 맨 위 */}
-        <DebateBox debates={debates} noOrig />
-        {/* 📜 말씀 속으로 */}
-        <IntoBox st={into} />
-        {/* ❓ 궁금증 풀이 */}
-        {card && card.qa.length > 0 && (
-          <>
-            <div className="ai-sec">❓ 궁금증 풀이</div>
-            {card.qa.map((x, i) => <IntoQaItem key={i} x={x} memo={memo} />)}
-          </>
-        )}
-      </div>
+      {/* 📚 주석풀이 — 지금은 펼쳐 둠 (원문 해석 · 말씀 이해하기가 생기면 접음) */}
+      <Fold title="📚 주석풀이" note="주석 10가지 바탕 · 문장마다 출처" open>
+        <div className="ai-card deep ex-main cm-in">
+          {/* ⚖️ 해석이 갈리는 곳 — 있으면 맨 위 */}
+          <DebateBox debates={debates} noOrig />
+          <IntoBox st={into} />
+          {/* ❓ 궁금증 풀이 */}
+          {card && card.qa.length > 0 && (
+            <>
+              <div className="ai-sec">❓ 궁금증 풀이</div>
+              {card.qa.map((x, i) => <IntoQaItem key={i} x={x} memo={memo} />)}
+            </>
+          )}
+        </div>
+      </Fold>
 
       {/* 💬 이 구절에 대해 묻기 */}
       <AskMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
@@ -413,43 +417,6 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
           <TrCompare book={book} chapter={chapter} verses={verses} />
         </div>
       </Fold>
-
-      {/* 🔎 더 알아보기 — 열 때 만듦 */}
-      <Fold title="🔎 더 알아보기" note="주석가별 해설 · 출처">
-        <DeepMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
-      </Fold>
-    </>
-  );
-}
-
-/** 🔎 더 알아보기: 주석가들은 이렇게 봅니다 (주석 원문에서 고른 문장 + 번역) */
-function DeepMore({ data, book, chapter, verses, vkey }: { data: BibleData; book: number; chapter: number; verses: number[]; vkey: string }) {
-  const { val, prog, state, err, again } = useDeep(NS.verse, vkey, (s, on) => runDeepVerse(data, book, chapter, verses, s, on, false));
-  const ai = prog ? prog.ai : val;
-  const busy = state === 'loading';
-  const failed = prog ? prog.comm.filter(c => c.state === 'fail').length : 0;
-  const commWait = prog ? prog.comm.filter(c => c.state === 'wait').map(c => c.who) : [];
-  const waitText = !prog ? '준비 중…' : prog.collecting && commWait.length === prog.comm.length ? '주석 자료를 모으는 중…' : commWait.length ? `${commWait.join(' · ')} 번역 중…` : '정리 중…';
-  return (
-    <>
-      {state === 'error' && !val && <div className="ai-err">⚠️ {err} <button className="link-btn" onClick={again}>다시 시도</button></div>}
-      {ai && ai.comm.length > 0 && (
-        <>
-          <div className="ai-sec">📚 주석가들은 이렇게 봅니다</div>
-          {ai.comm.map((c, i) => (
-            <div key={i} className="deep-box"><div className="deep-who">{c.who}</div><PtList pts={c.pts} /></div>
-          ))}
-        </>
-      )}
-      {busy && <Waiting text={waitText} />}
-      {!busy && ai && !ai.comm.length && <p className="desc">이 구절을 다룬 주석 문장이 없습니다 · 📘 장 깊은 해설을 보세요</p>}
-      {ai && (failed > 0 || (!prog && val?.partial)) && <div className="ai-err">일부 실패 · ↻ 다시 해설</div>}
-      {ai && (
-        <div className="ai-foot">
-          {busy ? <span className="muted">{val && !prog ? '다시 받는 중…' : '받는 중…'}</span> : <button onClick={again}>↻ 다시 해설</button>}
-        </div>
-      )}
-      <p className="desc small src-line">{COMMENTARY_SHORT}</p>
     </>
   );
 }
@@ -482,7 +449,6 @@ function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase
   const c = v?.card;
   return (
     <div className="easy-box into-box">
-      <div className="easy-h">📜 말씀 속으로 <span className="ai-note">주석 10가지 바탕</span></div>
       {st.state === 'loading' && !c && (
         <>
           <Waiting text={st.phase || '준비 중…'} />

@@ -2045,6 +2045,12 @@ async function prePick(env, st) {
       for (const x of [[b, c], nextOf(b, c)]) if (x && !seen.has(x.join('.'))) { seen.add(x.join('.')); cands.push({ b: x[0], c: x[1] }); }
     }
   } catch { /* 무시 */ }
+  // v1.3.13 고침: 최근에 읽은 장이 모두 다 만든 장이면 그것만 살피다 6번을 다 써서 아무것도 안 하던 문제
+  //   → 다 만든 장은 한 번의 질의로 먼저 걸러 내고, 6번은 남은 후보와 순서대로 살피기에만 씀
+  if (cands.length) {
+    const doneC = await haveKeys(env, cands.map(t => `pf:${t.b}.${t.c}`));
+    for (let i = cands.length - 1; i >= 0; i--) if (doneC.has(`pf:${cands[i].b}.${cands[i].c}`)) cands.splice(i, 1);
+  }
   let cur = Number(await metaGet(env, 'pcur')) || 0;
   for (let tries = 0; tries < 6; tries++) {
     let t = cands.shift();

@@ -1041,3 +1041,6 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .into-orig b { color: var(--text); font-weight: 700; margin-right: 4px; }
 .into-wait-note { margin: 2px 0 0; }
 .into-box .src-line { margin: 10px 0 0; }
+
+/* v1.3.13 📚 주석풀이 접기 칸 안: 카드 테두리를 겹치지 않게 */
+.fold-body .ai-card.cm-in { border: none; background: none; padding: 2px 0 0; margin: 0; }
