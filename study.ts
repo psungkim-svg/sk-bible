@@ -11,7 +11,7 @@ import { getHeads } from './headings';
 import { cacheGet, cacheSet } from './aicache';
 export { cacheGet, cacheSet };
 // v1.9: 근거 있는 해설(주석 원문 문장 + 번역)로 바뀌어 저장 이름도 새로
-export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1', into: 'sk-ai-into-v4', ask: 'sk-ai-ask-v1' };
+export const NS = { find: 'sk-ai-find-v2', chap: 'sk-ai-chap-v3', verse: 'sk-ai-verse-v6', lex: 'sk-ai-lex-v1', bg: 'sk-ai-bg-v4', term: 'sk-ai-term-v1', who: 'sk-ai-who-v1', bi: 'sk-ai-bi-v1', easy: 'sk-ai-easy-v1', sum: 'sk-ai-sum-v2', plain: 'sk-ai-plain-v1', into: 'sk-ai-into-v4', ask: 'sk-ai-ask-v1', para: 'sk-ai-para-v1' };
 
 /** 이 폰의 이름표 (아무 정보 없는 무작위 글자 — 하루 사용 횟수를 폰마다 세는 데만 씀) */
 export function deviceId() {
@@ -724,5 +724,50 @@ export async function askInto(data: BibleData, book: number, chapter: number, ve
   phase('한 문장씩 근거를 확인하는 중… (3/3)');
   const c = await ask<IntoAi>({ step: 'into-c', q: label, memo: w.memo, card: w.card, ck }, signal);
   if (!intoHas(c)) throw new Error('풀이를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+  return { card: c.card, memo: c.memo || [] };
+}
+
+
+/* ---------- v2.1 📍 이 단락의 배경 ----------
+   단락 = 개역개정 소제목(kheads)이 나누는 범위 · 말씀 이해(into)와 같은 길(근거 원문 확인 → 한 문장씩 검사 → 서버에 저장해 모든 폰이 같이 씀)
+   지시문만 단락용 (이 단락이 놓인 자리 · 그때 사정 · 단락의 흐름) */
+export interface ParaRange { v0: number; v1: number; title: string }
+export function paraRange(data: BibleData, book: number, chapter: number, verse: number): ParaRange {
+  const n = data[book]?.[chapter - 1]?.length || verse;
+  const hs = getHeads(book, chapter).filter(h => h.v >= 1 && h.v <= n).sort((a, b) => a.v - b.v);
+  if (!hs.length) {   // 소제목이 없는 장: 장 전체 (길면 그 절 앞뒤 20절쯤)
+    if (n <= 30) return { v0: 1, v1: n, title: '' };
+    const v0 = Math.max(1, Math.min(verse - 10, n - 20));
+    return { v0, v1: Math.min(n, v0 + 20), title: '' };
+  }
+  let i = -1;
+  hs.forEach((h, k) => { if (h.v <= verse) i = k; });
+  if (i < 0) return { v0: 1, v1: hs[0].v - 1, title: '' };   // 장 첫머리가 앞 장 단락의 끝
+  return { v0: hs[i].v, v1: i + 1 < hs.length ? hs[i + 1].v - 1 : n, title: hs[i].title };
+}
+export async function askPara(data: BibleData, book: number, chapter: number, r: ParaRange, signal: AbortSignal, phase: (p: string) => void): Promise<IntoAi> {
+  const v: number[] = [];
+  for (let x = r.v0; x <= r.v1; x++) v.push(x);
+  const label = passageLabel(book, chapter, v) + (r.title ? ` (${r.title})` : '');
+  const ck = `p|${book}.${chapter}.${r.v0}-${r.v1}`;
+  phase('찾는 중…');
+  const g = await ask<Partial<IntoAi> & { miss?: boolean }>({ step: 'into-get', q: label, ck }, signal);
+  if (g.card && intoHas(g as IntoAi)) return { card: g.card, memo: g.memo || [] };
+  phase('주석 자료를 모으는 중… (1/3)');
+  const [sources, intro] = await Promise.all([
+    intoSources(book, chapter, v),
+    bookIntroSrc(book).then(x => x.text.slice(0, 5000)).catch(() => ''),
+  ]);
+  if (signal.aborted) throw new Error('취소됨');
+  if (sources.length < 2) throw new Error('주석 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요');
+  const ch = data[book][chapter - 1];
+  const text = v.map(x => `${x} ${ch[x - 1]}`).join('\n');
+  const ctx = intoCtx(data, book, chapter, [r.v0, r.v1]);
+  phase(`주석 ${sources.length}가지에서 이 단락의 배경을 찾아 풀어 쓰는 중… (2/3) · 처음 여는 단락이라 30초쯤 걸려요`);
+  const w = await ask<{ card: IntoCard; memo: IntoMemo[] }>({ step: 'into-w', kind: 'para', q: label, text, ctx, intro, sources, ck }, signal);
+  if (!intoHas(w)) throw new Error('이 단락의 배경을 풀어 줄 자료가 모자랍니다');
+  phase('한 문장씩 근거를 확인하는 중… (3/3)');
+  const c = await ask<IntoAi>({ step: 'into-c', q: label, memo: w.memo, card: w.card, ck }, signal);
+  if (!intoHas(c)) throw new Error('배경을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요');
   return { card: c.card, memo: c.memo || [] };
 }
