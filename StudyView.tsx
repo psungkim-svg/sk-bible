@@ -469,7 +469,7 @@ function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase
         <MemoCtx.Provider value={v!.memo || []}>
           {c.setting.length > 0 && (
             <div className="into-sec">
-              <div className="into-h">이 말이 나온 배경</div>
+              <div className="into-h">이 말씀의 배경</div>
               <IntoPara ls={c.setting} />
             </div>
           )}

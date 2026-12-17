@@ -91,6 +91,9 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.0.4', [
+    '📚 주석풀이: "이 말이 나온 배경" → 이 말씀의 배경',
+  ]],
   ['2.0.3', [
     '📚 주석풀이: "이 말이 나온 자리" → 이 말이 나온 배경',
   ]],

@@ -1035,6 +1035,16 @@ async function handleAsk(request, env) {
         return json({ ok: 1, deleted: vs.length, lpos: Math.min(pos, at) });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 200) }, 500); }
     }
+    if (body.step === 'lit-doubt' && (await isLab(request))) {
+      // v2.0.4: "의문" 절 목록 (검사 두 번 중 한 번만 틀렸다고 한 절) · 시험 열쇠로만 · 읽기만 함
+      try {
+        if (!(await dbOn(env))) return json({ v: [] });
+        const r = await env.DB.prepare("SELECT k, v FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%' LIMIT 100").bind(LIT_P, `${CACHE_VER}|lt2}`).all();
+        const v = [];
+        for (const row of r.results || []) { try { const x = JSON.parse(row.v); if (x.q) v.push({ k: row.k.split('|').pop(), lit: x.lit || '', q: x.q, m: x.m || '' }); } catch { /* */ } }
+        return json({ v });
+      } catch (e) { return json({ error: String(e?.message || e).slice(0, 200) }, 500); }
+    }
     if (body.step === 'lit-try' && (await isLab(request))) {
       try {
         const b = Number(body.b), c = Number(body.c), d = await litChapData(env, b, c);
