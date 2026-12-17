@@ -1,8 +1,9 @@
-/* 📜 원문 해석 (신약) — 낱말마다 한국어 뜻 · 누르면 사전 창 · 사본 차이 (v1.3.14) · 직역 · 원문 설명 (v1.3.15) */
+/* 📜 원문 해석 (신약) — 낱말마다 한국어 뜻 · 누르면 사전 창 · 사본 차이 (v1.3.14) · 직역 · 원문 설명 (v1.3.15)
+   v1.3.16: 직역 · 원문 설명을 헬라어 낱말 위로 · 사전 창에 한국어 번역(먼저)과 영어 원문(접힘) */
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EDS_NOTE, type GLex, type GWord, type VarNote, chapLen, loadDef, loadLex, loadVerses, morphLong, morphTag, verseNotes, wordKo } from './gntData';
-import { type LitVerse, loadLitChap } from './litData';
+import { type LitVerse, loadDefKo, loadLitChap } from './litData';
 import { useBackClose } from './utils';
 
 type Loaded = { lex: GLex[]; vs: GWord[][] };
@@ -33,6 +34,7 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
       {vs.map((ws, i) => (
         <div key={verses[i]} className="gnt-verse">
           {verses.length > 1 && <div className="gnt-vno">{chapter}:{verses[i]}</div>}
+          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} />}
           {ws.length === 0 ? <div className="gnt-wait">이 절은 헬라어 본문이 없습니다.</div> : (
             <div className="gnt-words">
               {ws.map((w, j) => {
@@ -48,7 +50,6 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
               })}
             </div>
           )}
-          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} />}
           {notes[i].length > 0 && (
             <div className="gnt-notes">
               <div className="gnt-nh">📜 사본 차이</div>
@@ -88,8 +89,10 @@ function LitBlock({ x }: { x: LitVerse | null | undefined }) {
 function LexPop({ w, lx, lex, onClose }: { w: GWord; lx: GLex | undefined; lex: GLex[]; onClose: () => void }) {
   useBackClose(true, onClose);
   const [def, setDef] = useState<string | null>(null);
+  const [ko, setKo] = useState<string | null>(null);   // null = 받는 중 · '' = 아직 번역 안 됨
   const [showEn, setShowEn] = useState(false);
   useEffect(() => { if (showEn && def === null) loadDef(w.li).then(setDef).catch(() => setDef('')); }, [showEn, def, w.li]);
+  useEffect(() => { let live = true; setKo(null); if (lx) loadDefKo(lx[0]).then(t => { if (live) setKo(t); }); else setKo(''); return () => { live = false; }; }, [lx]);
   const k = wordKo(w, lx);
   const alt = w.f === 'k' && w.alt ? w.alt.split('~') : null;
   return createPortal(
@@ -109,7 +112,14 @@ function LexPop({ w, lx, lex, onClose }: { w: GWord; lx: GLex | undefined; lex: 
         {w.f === 'x' && <div className="lexpop-var">† 오래된 사본들에는 없고 전통 본문({w.alt.replace(/\+/g, '·')})에만 있는 말입니다.</div>}
         {alt && <div className="lexpop-var">전통 본문({alt[2].replace(/\+/g, '·')})은 이 자리에 "{alt[0]}"{alt[1] ? `(${lex[parseInt(alt[1], 36)]?.[4] || ''})` : ''}로 되어 있습니다.</div>}
         {w.f === 'n' && <div className="lexpop-var">현대 본문(NA28 등)에는 있고, 전통 본문(TR)에는 없는 말입니다.</div>}
-        <button className="lexpop-en-btn" onClick={() => setShowEn(s => !s)}>영어 사전 원문 {showEn ? '▾' : '▸'}</button>
+        <div className="lexpop-ko">
+          <div className="lexpop-ko-h">📖 사전 풀이</div>
+          {ko === null ? <div className="lexpop-ko-t wait">…</div>
+            : ko ? <div className="lexpop-ko-t">{ko.split(/\s*¶\s*/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>
+            : <div className="lexpop-ko-t wait">한국어 번역은 준비 중입니다 (아래 영어 원문을 보세요)</div>}
+          {ko ? <div className="lexpop-src">Abbott-Smith 사전을 AI가 한국어로 옮기고 영어 원문과 대조해 검사한 것입니다.</div> : null}
+        </div>
+        <button className="lexpop-en-btn" onClick={() => setShowEn(s => !s)}>영어 원문 {showEn ? '▾' : '▸'}</button>
         {showEn && (
           <div className="lexpop-en">
             <div><b>STEP:</b> {lx?.[6]}</div>

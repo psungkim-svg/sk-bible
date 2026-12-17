@@ -25,6 +25,8 @@ const LIMIT: Record<string, number> = {
   'sk-ai-into-v4': 3000,
   // v1.3.15: 📜 직역 · 원문 설명 — 장 하나가 한 칸 (신약 260장)
   'sk-ai-lit-v1': 400,
+  // v1.3.16: 📖 사전 풀이 한국어 번역 — 낱말 하나가 한 칸 (신약 낱말 5,580개)
+  'sk-defko-v1': 6000,
 };
 /** v1.8.3: 길고 장황했던 예전 해설 — 앱이 켜질 때 지워서 공간 확보 (새로 열면 짧은 해설을 다시 받음) */
 const RETIRED = ['sk-ai-into-v3', 'sk-ai-into-v2', 'sk-ai-into-v1', 'sk-ai-sum-v1', 'sk-ai-verse-v4', 'sk-ai-vextra-v1', 'sk-ai-chap-v1', 'sk-topic-v2', 'sk-ai-bg-v1',

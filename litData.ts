@@ -40,3 +40,19 @@ export function loadLitChap(book: number, chapter: number, n: number): Promise<L
 export function prefetchLitChap(book: number, chapter: number, n: number) {
   if (hasGnt(book)) loadLitChap(book, chapter, n).catch(() => {});
 }
+
+/* v1.3.16 📖 사전 풀이 한국어 번역 (Abbott-Smith → 한국어 · AI 번역 후 검사) — 낱말을 처음 누를 때 받아 폰에 저장 */
+export const DEFKO_NS = 'sk-defko-v1';
+type DefKo = { ko: string; t: number };
+export async function loadDefKo(strong: string): Promise<string> {
+  const have = cacheGet<DefKo>(DEFKO_NS, strong);
+  if (have?.ko) return have.ko;
+  if (have && Date.now() - have.t < 12 * 3600e3) return '';   // 아직 번역 안 됨 → 반나절 뒤에 다시 물음
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return '';
+  try {
+    const r = await ask<{ ko?: string }>({ step: 'defko', q: 'x', s: strong });
+    const ko = typeof r.ko === 'string' ? r.ko : '';
+    cacheSet(DEFKO_NS, strong, { ko, t: Date.now() });
+    return ko;
+  } catch { return ''; }
+}

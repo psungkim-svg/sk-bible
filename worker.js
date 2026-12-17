@@ -954,6 +954,37 @@ async function handleAsk(request, env) {
     /* ---- v1.3.8 📜 말씀 속으로 (작성 → 검사) · 단계마다 D1에 저장해 모두가 같이 씀 ---- */
     /* ---- v1.3.15 📜 직역 · 원문 설명 (미리 만든 것만 읽음) · 시험 열쇠로 바로 만들어 보기 ---- */
     if (body.step === 'lit-chap') return litChap(env, body);
+    /* ---- v1.3.16 📖 사전 풀이 한국어 번역 (Abbott-Smith) · 시험 열쇠로 만들고 넣음 · 누구나 읽음 ---- */
+    if (body.step === 'defko') {
+      const sn = String(body.s || '').trim();
+      if (!/^G\d{4}[A-Z]?$/.test(sn) || !(await dbOn(env))) return json({ ko: '' });
+      const r = await sharedGet(env, `dk|${sn}`);
+      return json({ ko: typeof r?.ko === 'string' ? r.ko : '' });
+    }
+    if (body.step === 'defko-put' && (await isLab(request))) {
+      if (!(await dbOn(env))) return json({ error: 'no db' }, 500);
+      const items = Object.entries(body.items && typeof body.items === 'object' ? body.items : {}).filter(([k, v]) => /^G\d{4}[A-Z]?$/.test(k) && typeof v === 'string').slice(0, 80);
+      const now = Date.now();
+      if (items.length) await env.DB.batch(items.map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(`dk|${k}`, JSON.stringify({ ko: clip(v, 4000) }), now)));
+      return json({ ok: items.length });
+    }
+    /* 시험 열쇠: 프롬프트 + 입력 → AI 답(JSON) 그대로 (낱말 뜻 검사 · 사전 번역용) */
+    if (body.step === 'lab-raw' && (await isLab(request))) {
+      try {
+        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^gemini-/.test(m)).slice(0, 3);
+        const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 80000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS });
+        return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage });
+      } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
+    }
+    /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
+    if (body.step === 'lab-meta' && (await isLab(request))) {
+      const out = {};
+      for (const k of ['poff', 'loff', 'ppause', 'pstop']) {
+        if (body.set && typeof body.set[k] === 'string') await metaSet(env, k, clip(body.set[k], 200));
+        out[k] = await metaGet(env, k);
+      }
+      return json(out);
+    }
     if (body.step === 'lit-try' && (await isLab(request))) {
       try {
         const b = Number(body.b), c = Number(body.c), d = await litChapData(env, b, c);
@@ -2049,7 +2080,8 @@ async function preStep(env, st, ov) {
 /** 다음에 만들 장: ① 최근 읽은 장의 다음 장 → ② 신약부터 차례로 */
 async function prePick(env, st) {
   const cands = [];
-  try {
+  const pp = await prePauseCfg(env);   // v1.3.16 마태복음 7장까지는 차례대로만 (최근 읽은 장 먼저 하기는 잠시 끔)
+  if (!(pp && !pp.until)) try {
     const rows = (await env.DB.prepare('SELECT k FROM reads WHERE t > ? ORDER BY t DESC LIMIT 8').bind(Date.now() - 3 * 864e5).all()).results || [];
     const seen = new Set();
     for (const r of rows) {
@@ -2088,6 +2120,36 @@ async function preClear(env, b, c, vs) {
     try { await env.DB.prepare(`DELETE FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).run(); } catch { /* 무시 */ }
   }
 }
+/* v1.3.16 미리 만들기 쉬기: ppause = {"after":[39,7],"days":3} → 마태복음 1~7장을 다 만들면 그날부터 3일째 되는 날까지 쉼
+   (아직 정하지 않았으면 이 값으로 시작 · 쉬기가 끝나면 'done') · 시험 열쇠 lab-meta 로 바꿀 수 있음 */
+const PPAUSE_DEFAULT = { after: [39, 7], days: 3 };
+async function prePauseCfg(env) {
+  const raw = await metaGet(env, 'ppause');
+  if (raw === 'done' || raw === '') return null;
+  try { return raw ? JSON.parse(raw) : { ...PPAUSE_DEFAULT }; } catch { return null; }
+}
+async function prePaused(env) {
+  const o = await prePauseCfg(env);
+  if (!o) return false;
+  const day = pday();
+  if (o.until) {
+    if (day < o.until) return true;
+    await metaSet(env, 'ppause', 'done');
+    return false;
+  }
+  const [b, c] = Array.isArray(o.after) ? o.after.map(Number) : [];
+  if (!b || !c) return false;
+  const ks = Array.from({ length: c }, (_, i) => `pf:${b}.${i + 1}`);
+  const has = await haveKeys(env, ks);
+  // 한 장이 실패로 건너뛰어졌어도, 차례대로 만드는 자리(pcur)가 그 장을 지나갔으면 쉼 시작
+  const idx = PRE_ORDER.findIndex(x => x[0] === b && x[1] === c);
+  const passed = idx >= 0 && (Number(await metaGet(env, 'pcur')) || 0) > idx;
+  if (has.size < ks.length && !passed) return false;
+  const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + (Number(o.days) || 3));
+  o.until = d.toISOString().slice(0, 10); o.from = day;
+  await metaSet(env, 'ppause', JSON.stringify(o));
+  return true;
+}
 async function runPre(env) {
   if (!env.GEMINI_KEY || !env.DB || !env.ASSETS) return;
   const st = { sub: 0, heavy: 0, made: 0, log: [], k: 1, ph: 1 };
@@ -2098,6 +2160,7 @@ async function runPre(env) {
   if (Number(await metaGet(env, 'plock')) > now - 90e3) return;
   if ((await metaGet(env, 'pstop')) === pday()) return;
   if ((await metaGet(env, 'poff')) === '1') return;   // 시험용 끄기
+  if (await prePaused(env)) return;   // v1.3.16 마태복음 7장까지 만든 뒤 며칠 쉼 (낱말 검사 · 사전 번역에 한도를 쓰려고)
   await metaSet(env, 'plock', now);
   await gemLoadOut(env);
   CRONP = st; GEMN = { n: 0 };
@@ -2398,6 +2461,8 @@ export default {
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
         pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|lt|`, `${CACHE_VER}|lt}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
         if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
+        pre.pause = (await metaGet(env, 'ppause')) ?? JSON.stringify(PPAUSE_DEFAULT) + ' (마태복음 7장까지 만들면 쉼)';
+        pre.defko = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= 'dk|' AND k < 'dk}'").first())?.n) || 0;
       } catch { /* 무시 */ }
       return json({ ok: true, ai: !!env.AI, shared: true, gemini: !!env.GEMINI_KEY, spentToday: Math.round(await spentToday(env)), preToday: made, lastCron: JSON.parse((await metaGet(env, 'last')) || 'null'), pre });
     }
