@@ -1,6 +1,8 @@
 /* 📜 원문 해석 (신약) — 낱말마다 한국어 뜻 · 누르면 사전 창 · 사본 차이 (v1.3.14) · 직역 · 원문 설명 (v1.3.15)
    v1.3.16: 직역 · 원문 설명을 헬라어 낱말 위로 · 사전 창에 한국어 번역(먼저)과 영어 원문(접힘)
-   v1.3.17: 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 표시됨 (헬라어 낱말을 눌러도 직역의 그 말이 표시됨) */
+   v1.3.17: 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 표시됨 (헬라어 낱말을 눌러도 직역의 그 말이 표시됨)
+   v2.0.0: AI가 쓴 원문 설명은 보이지 않음 (출처 있는 고전 주석에서만 · 사용자 결정) · 직역은 "원문 직역(참고)"
+           이름 괄호는 카드마다 처음 한 번만 (예: 예수스(예수) … 예수스) */
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EDS_NOTE, type GLex, type GWord, type VarNote, chapLen, loadDef, loadLex, loadVerses, morphLong, morphTag, verseNotes, wordKo } from './gntData';
@@ -32,17 +34,26 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
   const { lex, vs } = st.d;
   const notes: VarNote[][] = vs.map((ws, i) => verseNotes(ws, lex, kor[i] || ''));
   const anyNote = notes.some(n => n.length > 0);
+  // 이름 괄호: 카드 안에서 처음 나올 때만 (직역 → 낱말 뜻 순서로, 절 차례대로)
+  const seen = new Set<string>();
+  const shown = vs.map((ws, i) => {
+    const names = [...new Set(ws.filter(w => isName(w.m)).map(w => wordKo(w, lex[w.li]).ko).filter(k => NAME_RE.test(k)))];
+    const x = lit?.[verses[i]];
+    const litT = x && x.lit ? nameOnce(x.lit, names, seen) : '';
+    const kos = ws.map(w => { const k = wordKo(w, lex[w.li]); return isName(w.m) && NAME_RE.test(k.ko) ? { ...k, ko: nameOnce(k.ko, [k.ko], seen) } : k; });
+    return { litT, kos };
+  });
   return (
     <div className="gnt">
       {vs.map((ws, i) => (
         <div key={verses[i]} className="gnt-verse">
           {verses.length > 1 && <div className="gnt-vno">{chapter}:{verses[i]}</div>}
-          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} on={hl && hl.v === verses[i] ? hl.t : null}
+          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} text={shown[i].litT} on={hl && hl.v === verses[i] ? hl.t : null}
             onTok={(t, g) => setHl(hl && hl.v === verses[i] && hl.t.length === 1 && hl.t[0] === t ? null : { v: verses[i], g, t: [t] })} />}
           {ws.length === 0 ? <div className="gnt-wait">이 절은 헬라어 본문이 없습니다.</div> : (
             <div className="gnt-words">
               {ws.map((w, j) => {
-                const k = wordKo(w, lex[w.li]);
+                const k = shown[i].kos[j];
                 const tag = morphTag(w.m);
                 return (
                   <button key={j} className={'gw' + (w.f === 'x' ? ' gx' : '') + (w.f === 'k' || w.f === 'n' ? ' gv' : '') + (hl && hl.v === verses[i] && hl.g.includes(j) ? ' hl' : '')}
@@ -65,11 +76,32 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
       ))}
       <div className="gnt-foot">
         낱말을 누르면 사전이 열립니다. 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 노랗게 표시됩니다.{anyNote && <> <span className="gnt-eds">{EDS_NOTE}</span></>}
-        <br />원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 낱말 뜻과 직역은 AI가 헬라어 원문 · 문법 · 사전(Abbott-Smith)만 보고 옮긴 뒤 다시 검사했습니다 (어떤 한국어 번역도 따르지 않음). [ ] 안은 우리말이 되게 덧붙인 말입니다.
+        <br />원문 직역은 원문을 이해하도록 돕는 참고 자료이며 성경 본문이 아닙니다. 원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 낱말 뜻과 직역은 AI가 헬라어 원문 · 문법 · 사전(Abbott-Smith)만 보고 옮긴 뒤 다시 검사했습니다 (어떤 한국어 번역도 따르지 않음). [ ] 안은 우리말이 되게 덧붙인 말입니다. 이름의 괄호(익숙한 이름)는 처음 한 번만 붙입니다.
       </div>
       {pick && <LexPop w={pick.w} lx={lex[pick.w.li]} lex={lex} onClose={() => setPick(null)} />}
     </div>
   );
+}
+
+/** 사람 · 땅 · 민족 이름 · 칭호 (뜻에 괄호가 붙은 것만 처리) */
+const NAME_KIND = new Set(['P', 'L', 'LG', 'PG', 'G', 'OI', 'PRI', 'LI', 'T']);   // T(칭호): 크리스토스(그리스도) 같은 괄호도 같은 규칙
+function isName(m: string) { const p = m.split('-'); return p[0] === 'N' && (NAME_KIND.has(p[1] || '') || NAME_KIND.has(p[2] || '')); }
+const NAME_RE = /^[가-힣]+\([가-힣·]+\)$/;
+/** "예수스(예수)" 가 이미 나왔으면 괄호를 뺌 · 처음이면 그대로 두고 기억 (띄어쓰기는 그대로라 직역 어절 연결이 어긋나지 않음) */
+function nameOnce(text: string, names: string[], seen: Set<string>): string {
+  const hits: { at: number; f: string }[] = [];
+  for (const f of names) { let at = text.indexOf(f); while (at >= 0) { hits.push({ at, f }); at = text.indexOf(f, at + f.length); } }
+  if (!hits.length) return text;
+  hits.sort((a, z) => a.at - z.at);
+  let out = '', pos = 0;
+  for (const { at, f } of hits) {
+    if (at < pos) continue;
+    out += text.slice(pos, at);
+    if (seen.has(f)) out += f.slice(0, f.indexOf('('));
+    else { out += f; seen.add(f); }
+    pos = at + f.length;
+  }
+  return out + text.slice(pos);
 }
 
 /** 헬라어 낱말 j 가 들어 있는 직역 어절 번호들 */
@@ -78,32 +110,26 @@ function litToksOf(x: LitVerse | undefined, j: number): number[] {
   return x.wm.map((g, t) => (g.includes(j) ? t : -1)).filter(t => t >= 0);
 }
 
-/** 직역 한 줄 + 원문 설명 (있을 때만) · 연결이 있으면 어절마다 누를 수 있음 */
-function LitBlock({ x, on, onTok }: { x: LitVerse | null | undefined; on: number[] | null; onTok: (t: number, g: number[]) => void }) {
+/** 원문 직역 한 줄 · 연결이 있으면 어절마다 누를 수 있음 (v2.0.0: AI 원문 설명은 보이지 않음) */
+function LitBlock({ x, text, on, onTok }: { x: LitVerse | null | undefined; text: string; on: number[] | null; onTok: (t: number, g: number[]) => void }) {
   if (x === undefined) return <div className="gnt-lit wait">직역을 받는 중…</div>;
-  if (!x) return <div className="gnt-lit wait">직역 · 원문 설명은 아직 준비 중입니다 (서버가 마태복음부터 차례로 만들고 있습니다)</div>;
-  if (!x.lit && !x.notes.length) return <div className="gnt-lit wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</div>;
-  const toks = x.lit ? x.lit.split(' ').filter(Boolean) : [];
-  const wm = Array.isArray(x.wm) && x.wm.length === toks.length ? x.wm : null;
+  if (!x) return <div className="gnt-lit wait">원문 직역은 아직 준비 중입니다 (서버가 마태복음부터 차례로 만들고 있습니다)</div>;
+  if (!x.lit) return <div className="gnt-lit wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</div>;
+  const toks = (text || x.lit).split(' ').filter(Boolean);
+  const raw = x.lit.split(' ').filter(Boolean);
+  const wm = Array.isArray(x.wm) && x.wm.length === raw.length && raw.length === toks.length ? x.wm : null;
   return (
     <div className="gnt-lit">
       {x.lit && (
-        <p className="gnt-lit-t"><span className="gnt-lit-h">직역</span>
+        <p className="gnt-lit-t"><span className="gnt-lit-h">원문 직역(참고)</span>
           {wm ? toks.map((t, i) => (
             <span key={i}>{i > 0 && ' '}
               {wm[i].length
                 ? <span className={'gl-tok' + (on?.includes(i) ? ' on' : '')} role="button" onClick={() => onTok(i, wm[i])}>{t}</span>
                 : <span className={on?.includes(i) ? 'gl-tok on' : undefined}>{t}</span>}
             </span>
-          )) : x.lit}
+          )) : toks.join(' ')}
         </p>
-      )}
-      {!x.lit && <p className="gnt-lit-t wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</p>}
-      {x.notes.length > 0 && (
-        <div className="gnt-why">
-          <div className="gnt-nh">💡 원문 설명</div>
-          {x.notes.map((n, j) => <p key={j} className="gnt-why-p"><b className="gnt-why-w">{n.w}</b> {n.t}</p>)}
-        </div>
       )}
     </div>
   );

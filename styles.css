@@ -1103,3 +1103,7 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .gw.hl .gw-k, .gw.hl .gw-t { color: #1a1a1a; opacity: 1; }
 .gnt-lit-t.wait { font-size: calc(var(--desc) * .8); opacity: .65; }
 
+
+/* v2.0.0 원문 직역은 참고 자료 → 성경 본문과 구별되게 조금 옅게 */
+.gnt-lit-t { color: color-mix(in srgb, currentColor 84%, transparent); }
+.gnt-lit-h { white-space: nowrap; }

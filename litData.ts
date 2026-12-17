@@ -12,7 +12,8 @@ export type LitNote = { w: string; t: string };
 /** wm: v1.3.17 직역 어절마다 그 뜻이 나온 헬라어 낱말 번호들 (0부터) · 0 = 연결 못 함 · 없으면 아직 연결 안 됨 */
 export type LitVerse = { lit: string; notes: LitNote[]; wm?: number[][] | 0 };
 type LitChap = { v: Record<string, LitVerse>; n: number; t: number };
-export const LIT_NS = 'sk-ai-lit-v2';   // v1.3.17: 고친 직역을 다시 받도록 (v1 에는 고장 난 직역이 남아 있을 수 있음)
+export const LIT_NS = 'sk-ai-lit-v3';   // v2.0.0: 새 규칙(한다체 · 좋은 모델)으로 처음부터 다시 만든 직역을 받도록
+// (옛)    // v1.3.17: 고친 직역을 다시 받도록 (v1 에는 고장 난 직역이 남아 있을 수 있음)
 
 const busy = new Map<string, Promise<LitChap | null>>();
 // 다 받았고 직역마다 연결도 끝났으면 다시 묻지 않음 · 아니면 3시간마다 다시 물음
