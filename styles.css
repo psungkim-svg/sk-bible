@@ -1095,3 +1095,11 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .lexpop-en { font-size: .88em; color: var(--muted); }
 .lexpop-def { white-space: pre-wrap; margin-top: 4px; }
 .lexpop-src { margin-top: 6px; font-size: .9em; }
+
+/* v1.3.17 ① 직역 낱말 ↔ 헬라어 낱말 연결 */
+.gl-tok { cursor: pointer; border-bottom: 1px dotted color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 3px; }
+.gl-tok.on { background: #ffe58a; color: #1a1a1a; border-bottom-color: transparent; box-shadow: 0 0 0 2px #ffe58a; }
+.gw.hl { background: #ffe58a; color: #1a1a1a; }
+.gw.hl .gw-k, .gw.hl .gw-t { color: #1a1a1a; opacity: 1; }
+.gnt-lit-t.wait { font-size: calc(var(--desc) * .8); opacity: .65; }
+

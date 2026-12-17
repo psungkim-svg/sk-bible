@@ -1,5 +1,6 @@
 /* 📜 원문 해석 (신약) — 낱말마다 한국어 뜻 · 누르면 사전 창 · 사본 차이 (v1.3.14) · 직역 · 원문 설명 (v1.3.15)
-   v1.3.16: 직역 · 원문 설명을 헬라어 낱말 위로 · 사전 창에 한국어 번역(먼저)과 영어 원문(접힘) */
+   v1.3.16: 직역 · 원문 설명을 헬라어 낱말 위로 · 사전 창에 한국어 번역(먼저)과 영어 원문(접힘)
+   v1.3.17: 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 표시됨 (헬라어 낱말을 눌러도 직역의 그 말이 표시됨) */
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EDS_NOTE, type GLex, type GWord, type VarNote, chapLen, loadDef, loadLex, loadVerses, morphLong, morphTag, verseNotes, wordKo } from './gntData';
@@ -12,6 +13,7 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
   const [st, setSt] = useState<{ d?: Loaded; err?: string }>({});
   const [pick, setPick] = useState<{ w: GWord; v: number } | null>(null);
   const [lit, setLit] = useState<Record<string, LitVerse> | null | undefined>(undefined);   // undefined = 받는 중 · null = 못 받음
+  const [hl, setHl] = useState<{ v: number; g: number[]; t: number[] } | null>(null);   // 표시: 절 · 헬라어 낱말 번호 · 직역 어절 번호
   const vkey = verses.join(',');
   useEffect(() => {
     let live = true;
@@ -20,6 +22,7 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
       .then(([lex, vs]) => { if (live) setSt({ d: { lex, vs } }); })
       .catch(() => { if (live) setSt({ err: '원문 자료를 읽지 못했습니다. 인터넷에 한 번 연결된 뒤 다시 열어 주세요.' }); });
     setLit(undefined);
+    setHl(null);
     chapLen(book, chapter).then(n => loadLitChap(book, chapter, n)).then(c => { if (live) setLit(c ? c.v : null); }).catch(() => { if (live) setLit(null); });
     return () => { live = false; };
   }, [book, chapter, vkey]);
@@ -34,14 +37,16 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
       {vs.map((ws, i) => (
         <div key={verses[i]} className="gnt-verse">
           {verses.length > 1 && <div className="gnt-vno">{chapter}:{verses[i]}</div>}
-          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} />}
+          {ws.length > 0 && <LitBlock x={lit === undefined ? undefined : lit?.[verses[i]] ?? null} on={hl && hl.v === verses[i] ? hl.t : null}
+            onTok={(t, g) => setHl(hl && hl.v === verses[i] && hl.t.length === 1 && hl.t[0] === t ? null : { v: verses[i], g, t: [t] })} />}
           {ws.length === 0 ? <div className="gnt-wait">이 절은 헬라어 본문이 없습니다.</div> : (
             <div className="gnt-words">
               {ws.map((w, j) => {
                 const k = wordKo(w, lex[w.li]);
                 const tag = morphTag(w.m);
                 return (
-                  <button key={j} className={'gw' + (w.f === 'x' ? ' gx' : '') + (w.f === 'k' || w.f === 'n' ? ' gv' : '')} onClick={() => setPick({ w, v: verses[i] })}>
+                  <button key={j} className={'gw' + (w.f === 'x' ? ' gx' : '') + (w.f === 'k' || w.f === 'n' ? ' gv' : '') + (hl && hl.v === verses[i] && hl.g.includes(j) ? ' hl' : '')}
+                    onClick={() => { setPick({ w, v: verses[i] }); setHl({ v: verses[i], g: [j], t: litToksOf(lit?.[verses[i]], j) }); }}>
                     <span className="gw-g">{w.f === 'x' && <i className="gw-dag">†</i>}{w.g}</span>
                     <span className={'gw-k' + (k.en ? ' en' : '')}>{k.ko || '\u00a0'}</span>
                     {tag && <span className="gw-t">{tag}</span>}
@@ -59,7 +64,7 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
         </div>
       ))}
       <div className="gnt-foot">
-        낱말을 누르면 사전이 열립니다.{anyNote && <> <span className="gnt-eds">{EDS_NOTE}</span></>}
+        낱말을 누르면 사전이 열립니다. 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 노랗게 표시됩니다.{anyNote && <> <span className="gnt-eds">{EDS_NOTE}</span></>}
         <br />원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 낱말 뜻과 직역은 AI가 헬라어 원문 · 문법 · 사전(Abbott-Smith)만 보고 옮긴 뒤 다시 검사했습니다 (어떤 한국어 번역도 따르지 않음). [ ] 안은 우리말이 되게 덧붙인 말입니다.
       </div>
       {pick && <LexPop w={pick.w} lx={lex[pick.w.li]} lex={lex} onClose={() => setPick(null)} />}
@@ -67,14 +72,33 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
   );
 }
 
-/** 직역 한 줄 + 원문 설명 (있을 때만) */
-function LitBlock({ x }: { x: LitVerse | null | undefined }) {
+/** 헬라어 낱말 j 가 들어 있는 직역 어절 번호들 */
+function litToksOf(x: LitVerse | undefined, j: number): number[] {
+  if (!x || !Array.isArray(x.wm)) return [];
+  return x.wm.map((g, t) => (g.includes(j) ? t : -1)).filter(t => t >= 0);
+}
+
+/** 직역 한 줄 + 원문 설명 (있을 때만) · 연결이 있으면 어절마다 누를 수 있음 */
+function LitBlock({ x, on, onTok }: { x: LitVerse | null | undefined; on: number[] | null; onTok: (t: number, g: number[]) => void }) {
   if (x === undefined) return <div className="gnt-lit wait">직역을 받는 중…</div>;
   if (!x) return <div className="gnt-lit wait">직역 · 원문 설명은 아직 준비 중입니다 (서버가 마태복음부터 차례로 만들고 있습니다)</div>;
-  if (!x.lit && !x.notes.length) return null;
+  if (!x.lit && !x.notes.length) return <div className="gnt-lit wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</div>;
+  const toks = x.lit ? x.lit.split(' ').filter(Boolean) : [];
+  const wm = Array.isArray(x.wm) && x.wm.length === toks.length ? x.wm : null;
   return (
     <div className="gnt-lit">
-      {x.lit && <p className="gnt-lit-t"><span className="gnt-lit-h">직역</span>{x.lit}</p>}
+      {x.lit && (
+        <p className="gnt-lit-t"><span className="gnt-lit-h">직역</span>
+          {wm ? toks.map((t, i) => (
+            <span key={i}>{i > 0 && ' '}
+              {wm[i].length
+                ? <span className={'gl-tok' + (on?.includes(i) ? ' on' : '')} role="button" onClick={() => onTok(i, wm[i])}>{t}</span>
+                : <span className={on?.includes(i) ? 'gl-tok on' : undefined}>{t}</span>}
+            </span>
+          )) : x.lit}
+        </p>
+      )}
+      {!x.lit && <p className="gnt-lit-t wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</p>}
       {x.notes.length > 0 && (
         <div className="gnt-why">
           <div className="gnt-nh">💡 원문 설명</div>

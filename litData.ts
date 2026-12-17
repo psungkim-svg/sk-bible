@@ -9,12 +9,15 @@ import { cacheGet, cacheSet } from './aicache';
 import { hasGnt } from './gntData';
 
 export type LitNote = { w: string; t: string };
-export type LitVerse = { lit: string; notes: LitNote[] };
+/** wm: v1.3.17 직역 어절마다 그 뜻이 나온 헬라어 낱말 번호들 (0부터) · 0 = 연결 못 함 · 없으면 아직 연결 안 됨 */
+export type LitVerse = { lit: string; notes: LitNote[]; wm?: number[][] | 0 };
 type LitChap = { v: Record<string, LitVerse>; n: number; t: number };
-export const LIT_NS = 'sk-ai-lit-v1';
+export const LIT_NS = 'sk-ai-lit-v2';   // v1.3.17: 고친 직역을 다시 받도록 (v1 에는 고장 난 직역이 남아 있을 수 있음)
 
 const busy = new Map<string, Promise<LitChap | null>>();
-const fresh = (c: LitChap | undefined) => !!c && (Object.keys(c.v).length >= c.n || Date.now() - c.t < 3 * 3600e3);
+// 다 받았고 직역마다 연결도 끝났으면 다시 묻지 않음 · 아니면 3시간마다 다시 물음
+const done = (c: LitChap) => Object.keys(c.v).length >= c.n && Object.values(c.v).every(x => !x.lit || x.wm !== undefined);
+const fresh = (c: LitChap | undefined) => !!c && (done(c) || Date.now() - c.t < 3 * 3600e3);
 
 /** 이 장의 직역 (폰에 있으면 그것 · 없거나 덜 만들어졌으면 서버에 물음) */
 export function loadLitChap(book: number, chapter: number, n: number): Promise<LitChap | null> {
@@ -25,7 +28,7 @@ export function loadLitChap(book: number, chapter: number, n: number): Promise<L
   if (!p) {
     p = ask<{ v?: Record<string, LitVerse> }>({ step: 'lit-chap', q: 'x', b: book, c: chapter, n })
       .then(r => {
-        const v = { ...(have?.v || {}), ...(r.v || {}) };
+        const v = { ...(r.v || {}) };   // 서버 것이 기준 (서버에서 지우고 다시 만드는 절이 있으므로)
         const c = { v, n, t: Date.now() };
         if (Object.keys(v).length) cacheSet(LIT_NS, k, c);
         return c;
