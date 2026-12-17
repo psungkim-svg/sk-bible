@@ -1051,7 +1051,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
     if (body.step === 'lab-meta' && (await isLab(request))) {
       const out = {};
-      for (const k of ['poff', 'loff', 'ppause', 'pstop', 'ln', 'lwn', 'ldone']) {
+      for (const k of ['poff', 'loff', 'ppause', 'pstop', 'ln', 'lwn', 'ldone', 'qoff', 'qpos']) {
         if (body.set && typeof body.set[k] === 'string') await metaSet(env, k, clip(body.set[k], 200));
         out[k] = await metaGet(env, k);
       }
@@ -1931,12 +1931,12 @@ async function gemAdd(env, n = 1) {
 async function gemCount(env) { return Number(await metaGet(env, 'gq|' + pday())) || 0; }
 
 /* ---- 주석에서 그 절 부분만 (앱의 excerpt · tyndaleWindow 와 같은 방식) ---- */
-function preExcerpt(items, chapter, a, max) {
+function preExcerpt(items, chapter, a, max, b = a) {   // v2.1.1 b: 단락 끝 절 (앱의 excerpt 와 같음)
   const vs = items.filter(i => typeof i.number === 'number').sort((x, y) => x.number - y.number);
   if (!vs.length) return '';
   let cover = -1;
   vs.forEach((it, i) => { if (it.number <= a) cover = i; });
-  const picked = vs.filter((it, i) => i === cover || (it.number > a && it.number <= a));
+  const picked = vs.filter((it, i) => i === cover || (it.number > a && it.number <= b));
   let text = picked.map(itemTextW).join('\n\n').replace(/\[\d+\]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length <= max) return text;
   const lines = [...text.matchAll(/(?:^|\n)\s*(\d{1,3})\.\s/g)].map(m => ({ n: +m[1], i: m.index }));
@@ -1965,11 +1965,11 @@ function preExcerpt(items, chapter, a, max) {
   }
   return (start > 0 ? '… ' : '') + text.slice(start, start + max).trim() + ' …';
 }
-function preTyndale(items, a) {
+function preTyndale(items, a, b = a) {
   const vs = items.filter(i => typeof i.number === 'number').sort((x, y) => x.number - y.number);
   let cover = -1;
   vs.forEach((it, i) => { if (it.number <= a) cover = i; });
-  const pick = vs.filter((it, i) => i === cover || (it.number >= a - 12 && it.number <= a + 3));
+  const pick = vs.filter((it, i) => i === cover || (it.number >= a - 12 && it.number <= b + 3));
   return pick.map(itemTextW).join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6500);
 }
 
@@ -2173,6 +2173,185 @@ async function preStep(env, st, ov) {
   await metaSet(env, 'pjob', JSON.stringify(job));
   return true;
 }
+/* ================================================================
+   v2.1.1 📍 이 단락의 배경 미리 만들기 (신약 단락 777개 · 마태복음부터 차례로)
+   - 단락 = 개역개정 소제목 범위 (앱의 paraRange 와 똑같이 나눠야 같은 저장 열쇠)
+   - 폰이 만드는 것과 같은 길: 주석 원문 → 단락 지시문으로 쓰기(가벼운 모델 · 생각 high) → 한 문장씩 검사 → D1 공유 저장
+   - 한 번 깰 때 한 가지만 (주석 하나 받기 / 단락 하나 쓰기 / 단락 하나 검사) · 하루 PQ_MAX 번까지 (미리 만들기 750 안에서)
+   - 폰에서 이미 만든 단락은 건너뜀 · 끄기: lab-meta qoff=1
+   ================================================================ */
+const PQ_MAX = 450;
+// 단락 배경에 쓰는 주석: 배경(사람·관습·역사)을 많이 다루는 것 위주 (받는 시간을 줄이려고 13 → 9가지)
+const PQ_IDS = ['tyndale', 'john-calvin', 'barnes', 'jamieson-fausset-brown', 'john-gill', 'adam-clarke', 'pnt', 'lightfoot', 'keil-delitzsch'];
+const pqComms = b => preComms(b).filter(c => PQ_IDS.includes(c.id));
+let KHEADS = null;
+async function khHeads(env, b, c) {
+  if (!KHEADS) {
+    if (CRONP) CRONP.sub++;
+    const r = await env.ASSETS.fetch(new Request('https://assets.local/data/kheads.json'));
+    KHEADS = r.ok ? await r.json().catch(() => null) : null;
+    if (!KHEADS) throw new Error('소제목 자료 없음');
+  }
+  return (KHEADS[String(b)]?.[String(c)] || []).map(h => ({ v: Number(h[0]), title: String(h[1]) }));
+}
+/** 앱의 paraRange 와 같은 규칙으로 한 장의 단락들 [시작, 끝, 소제목] */
+function paraList(heads, n) {
+  const hs = heads.filter(h => h.v >= 1 && h.v <= n).sort((a, b) => a.v - b.v);
+  if (!hs.length) return n <= 30 ? [[1, n, '']] : [];   // 소제목 없는 긴 장은 미리 만들지 않음 (누를 때 만듦)
+  const out = [];
+  if (hs[0].v > 1) out.push([1, hs[0].v - 1, '']);
+  hs.forEach((h, i) => out.push([h.v, i + 1 < hs.length ? hs[i + 1].v - 1 : n, h.title]));
+  return out.filter(([a, z]) => z >= a);
+}
+const paraKey = (b, c, a, z) => `${CACHE_VER}|g3|p|${b}.${c}.${a}-${z}`;
+function preCtxR(bk, c, a, z) {   // 앱의 intoCtx(범위) 와 같음
+  const ch = bk[c - 1];
+  const lo = Math.max(1, a - 12), hi = Math.min(ch.length, z + 4);
+  let out = '';
+  if (lo === 1 && c > 1) { const prev = bk[c - 2]; for (let i = Math.max(1, prev.length - 3); i <= prev.length; i++) out += `${c - 1}:${i} ${prev[i - 1]}\n`; }
+  for (let i = lo; i <= hi; i++) out += `${c}:${i} ${ch[i - 1]}\n`;
+  if (hi === ch.length && bk[c]) out += `${c + 1}:1 ${bk[c][0]}\n`;
+  return out;
+}
+async function paraPre(env, st, ov) {
+  const day = pday();
+  const used = Number(await metaGet(env, 'pqn|' + day)) || 0;
+  if (used >= PQ_MAX) return;
+  if (GEMN && GEMN.n >= st.gemMax) return;
+  const save = async () => metaSet(env, 'qjob', JSON.stringify(job));
+  const done = async msg => { await metaSet(env, 'qlast', JSON.stringify({ t: new Date().toISOString(), log: msg })); st.log.push('단락 ' + msg); };
+  let job = null;
+  try { job = JSON.parse((await metaGet(env, 'qjob')) || 'null'); } catch { job = null; }
+  // ① 다음 장 고르기 (이미 다 만든 장은 몇 개씩 건너뜀)
+  for (let hop = 0; !job && hop < 4; hop++) {
+    const pos = Number(await metaGet(env, 'qpos')) || 0;
+    if (pos >= LIT_ORDER.length) return;
+    const [b, c] = LIT_ORDER[pos];
+    const bk = await bookKo(env, b);
+    const n = bk?.[c - 1]?.length || 0;
+    const ps = n ? paraList(await khHeads(env, b, c), n) : [];
+    let todo = [];
+    if (ps.length) {
+      const ks = ps.map(([a, z]) => paraKey(b, c, a, z));
+      const has = new Set(((await env.DB.prepare(`SELECT k FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).all()).results || []).map(r => r.k));
+      todo = ps.map((_, i) => i).filter(i => !has.has(ks[i]));
+    }
+    if (!todo.length) { await metaSet(env, 'qpos', String(pos + 1)); continue; }
+    job = { b, c, i: 0, ps, todo, done: [], w: [], fail: {} };
+    await save();
+  }
+  if (!job) return;
+  const { b, c } = job;
+  const list = pqComms(b);
+  // ② 주석 받기 (한 번에 하나 · 단락마다 그 범위 부분만 잘라 저장)
+  if (job.i < list.length) {
+    if (st.heavy >= st.ph) return;
+    st.heavy++;
+    job.at = job.atI === job.i ? (job.at || 0) + 1 : 1; job.atI = job.i;
+    if (job.at > 2) { job.i++; await save(); return done(`${b}.${c} ${list[job.i - 1].name} 건너뜀`); }
+    await save();
+    const cm = list[job.i];
+    const got = {};
+    for (const s of cm.fb ? [cm, cm.fb] : [cm]) {
+      const need = job.todo.filter(i => !got[i]);
+      if (!need.length) break;
+      const j = await getJson(`${HELLOAO}/c/${s.id}/${USFM_[b]}/${c}.json`, 2500000).catch(() => null);
+      const items = Array.isArray(j?.chapter?.content) ? j.chapter.content : null;
+      if (!items) continue;
+      const nums = items.filter(x => typeof x.number === 'number').map(x => x.number);
+      for (const i of need) {
+        const [a, z] = job.ps[i];
+        let t = '';
+        if (cm.tyn) t = preTyndale(items, a, z);
+        else if (nums.some(x => x <= z && x >= a - 8)) t = preExcerpt(items, c, a, cm.max, z);
+        if (t.length > 40) got[i] = [s.name, t];
+      }
+    }
+    const ups = Object.entries(got).map(([i, x]) => env.DB.prepare("INSERT INTO ai (k, v, t) VALUES (?, json_array(json(?)), ?) ON CONFLICT(k) DO UPDATE SET v = json_insert(v, '$[#]', json(?))")
+      .bind(preKey('pq', b, c, job.ps[i][0]), JSON.stringify(x), Date.now(), JSON.stringify(x)));
+    if (ups.length) await env.DB.batch(ups);
+    job.i++;
+    await save();
+    return done(`주석 ${b}.${c} ${cm.name} ${Object.keys(got).length}/${job.todo.length}`);
+  }
+  // ③ 책 소개 (없으면 받아 둠 · 구절 미리 만들기와 같은 것)
+  const ik = preKey('pi', b);
+  let intro = (await sharedGet(env, ik))?.t;
+  if (intro === undefined) {
+    if (st.heavy >= st.ph) return;
+    st.heavy++;
+    let t = '';
+    for (const id of ['tyndale', 'jamieson-fausset-brown']) {
+      const j = await getJson(`${HELLOAO}/c/${id}/${USFM_[b]}/1.json`, 2500000).catch(() => null);
+      t = String(j?.book?.introduction || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (t.length > 40) break;
+    }
+    await sharedPut(env, ik, { t: t.slice(0, 5000) });
+    return done(`책 소개 ${b}`);
+  }
+  const g0 = GEMN ? GEMN.n : 0;
+  const count = async () => { const d = (GEMN ? GEMN.n : 0) - g0; if (d > 0) await metaSet(env, 'pqn|' + day, String(used + d)); };
+  // ④ 써 둔 단락 하나 검사 → 저장
+  if (job.w.length) {
+    const i = job.w[0];
+    const [a, z] = job.ps[i];
+    const tk = preKey('pqw', b, c, a);
+    const w = await sharedGet(env, tk);
+    job.fail[i] = (job.fail[i] || 0) + 1;   // 먼저 적어 둠 (끊겨도 두 번까지만)
+    await save();
+    let r = null;
+    try { r = w ? await doIntoCheck(env, { card: w.card, memo: w.memo }, ov) : null; }
+    catch (e) { st.log.push('단락 검사 실패 ' + String(e?.message || e).slice(0, 60)); if ((ov.cmodels || []).every(m => gemOut(m))) { job.fail[i]--; await save(); await count(); return; } }
+    await count();
+    if (r && intoHas(r.card) && !r.unchecked) {
+      await sharedPut(env, paraKey(b, c, a, z), { card: r.card, memo: r.memo, pre: 1 });
+      job.done.push(i); job.w.shift(); delete job.fail[i];
+      await env.DB.prepare('DELETE FROM ai WHERE k = ?').bind(tk).run();
+      await save();
+      return done(`저장 ${b}.${c}:${a}-${z} (버린 문장 ${(r.bad || []).length})`);
+    }
+    if (!w || (r && !intoHas(r.card)) || job.fail[i] >= 2) { job.w.shift(); job.done.push(i); await save(); return done(`${b}.${c}:${a}-${z} 검사 못 함 → 누를 때 만듦`); }
+    await save();
+    return;
+  }
+  // ⑤ 단락 하나 쓰기
+  const left = job.todo.filter(i => !job.done.includes(i));
+  if (!left.length) {   // 이 장 끝
+    const ks = job.ps.map(([a]) => preKey('pq', b, c, a));
+    await env.DB.prepare(`DELETE FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).run();
+    const at = LIT_ORDER.findIndex(([x, y]) => x === b && y === c);
+    await metaSet(env, 'qpos', String(Math.max(at + 1, Number(await metaGet(env, 'qpos')) || 0)));
+    await metaSet(env, 'qjob', '');
+    return done(`장 끝 ${b}.${c}`);
+  }
+  const i = left[0];
+  const [a, z, title] = job.ps[i];
+  if (await sharedGet(env, paraKey(b, c, a, z))) { job.done.push(i); await save(); return done(`${b}.${c}:${a}-${z} 이미 있음`); }
+  job.fail[i] = (job.fail[i] || 0) + 1;
+  if (job.fail[i] > 2) { job.done.push(i); await save(); return done(`${b}.${c}:${a}-${z} 두 번 실패 → 누를 때 만듦`); }
+  await save();
+  const seen = new Set();
+  const sources = ((await sharedGet(env, preKey('pq', b, c, a))) || []).filter(x => Array.isArray(x) && !seen.has(x[0]) && seen.add(x[0])).map(x => ({ who: x[0], text: x[1] }));
+  if (sources.length < 2) { job.done.push(i); await save(); return done(`${b}.${c}:${a}-${z} 자료 부족`); }
+  const bk = await bookKo(env, b);
+  const vs = []; for (let v = a; v <= z; v++) vs.push(v);
+  const text = vs.map(v => `${v} ${bk[c - 1][v - 1]}`).join('\n');
+  const q = `${KO_NAME[b]} ${c}:${a}${z > a ? '-' + z : ''}${title ? ` (${title})` : ''}`;
+  let w = null;
+  try { w = await doIntoWrite(env, { kind: 'para', q, text, ctx: preCtxR(bk, c, a, z), intro: intro || '', sources }, ov); }
+  catch (e) { st.log.push('단락 쓰기 실패 ' + String(e?.message || e).slice(0, 60)); }
+  await count();
+  if (w && intoHas(w.card)) {
+    await sharedPut(env, preKey('pqw', b, c, a), { card: w.card, memo: w.memo });
+    job.w.push(i); delete job.fail[i];
+    await save();
+    return done(`쓰기 ${b}.${c}:${a}-${z} (${intoCount(w.card)}문장)`);
+  }
+  if (!w && ov.models.every(m => gemOut(m))) job.fail[i]--;   // 하루 한도 때문이면 실패로 세지 않음
+  await save();
+  return done(`${b}.${c}:${a}-${z} 쓰기 ✗`);
+}
+
 /** 다음에 만들 장: ① 최근 읽은 장의 다음 장 → ② 신약부터 차례로 */
 async function prePick(env, st) {
   const cands = [];
@@ -2273,6 +2452,9 @@ async function runPre(env) {
     st.k = Math.min(4, Number(cfg.pk) || 1); st.ph = Math.min(3, Number(cfg.ph) || 1);   // 한 번에 쓸 절 수 · 받을 주석 수 (D1 cfg|into 로 조절)
     const lite = a => { const x = (a || []).filter(m => !LIT_W_MODELS.includes(m)); return x.length ? x : null; };   // v2.0.0 좋은 모델은 직역 몫 → 미리 만들기는 가벼운 모델만
     const ov = { ...cfg, models: lite(gem(cfg.models)) || INTO_CMODELS.filter(m => /^gemini-/.test(m)), cmodels: lite(gem(cfg.cmodels)) || INTO_CMODELS.filter(m => /^gemini-/.test(m)) };
+    if ((await metaGet(env, 'qoff')) !== '1') {   // v2.1.1 📍 단락 배경 먼저 한 가지 (주석 받기 · 쓰기 · 검사 중 하나)
+      try { await paraPre(env, st, ov); } catch (e) { st.log.push('단락 오류 ' + String(e?.message || e).slice(0, 80)); }
+    }
     for (let i = 0; i < 20 && Date.now() - now < PRE_WALL && st.sub <= 34 && !st.stop; i++) {
       if (!(await preStep(env, st, ov))) break;
     }
@@ -2958,7 +3140,15 @@ export default {
       // v1.3.11 말씀 속으로 미리 만들기 진행 상황
       const pre = {};
       try {
-        pre.versesReady = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|g3|`, `${CACHE_VER}|g3}`).first())?.n) || 0;
+        pre.versesReady = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|g3|v|`, `${CACHE_VER}|g3|v}`).first())?.n) || 0;
+        // v2.1.1 📍 단락 배경 (신약 단락 777개)
+        try {
+          const qj = JSON.parse((await metaGet(env, 'qjob')) || 'null');
+          pre.para = { ready: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|g3|p|`, `${CACHE_VER}|g3|p}`).first())?.n) || 0,
+            today: Number(await metaGet(env, 'pqn|' + pday())) || 0, max: PQ_MAX, off: (await metaGet(env, 'qoff')) === '1',
+            now: qj ? `${KO_NAME[qj.b]} ${qj.c}장 · 주석 ${Math.min(qj.i, pqComms(qj.b).length)}/${pqComms(qj.b).length} · ${qj.done.length}/${qj.ps.length}단락` : '',
+            last: JSON.parse((await metaGet(env, 'qlast')) || 'null') };
+        } catch { /* 무시 */ }
         pre.chaptersDone = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM pre WHERE k >= 'pf:' AND k < 'pf;'").first())?.n) || 0;
         pre.geminiToday = Number(await metaGet(env, 'gq|' + pday())) || 0;
         const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');

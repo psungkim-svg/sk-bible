@@ -48,6 +48,8 @@ function flatAssets(): Plugin {
       // v1.3.11 서버의 "말씀 속으로 미리 만들기"가 읽는 책별 본문 (폰에는 받지 않음)
       const bible = JSON.parse(fs.readFileSync('nkrv.json', 'utf8'));
       bible.forEach((bk: unknown, i: number) => this.emitFile({ type: 'asset', fileName: `data/kb/${i}.json`, source: JSON.stringify(bk) }));
+      // v2.1.1 서버의 "📍 단락 배경 미리 만들기"가 읽는 소제목 (앱은 kheads.json 을 코드 안에 가지고 있음)
+      this.emitFile({ type: 'asset', fileName: 'data/kheads.json', source: fs.readFileSync('kheads.json') });
       // v1.3.14 📜 원문 해석 (신약 헬라어 · STEP Bible CC BY 4.0) — gnt.json.gz 를 풀어 책마다 · 사전 · 영어 뜻풀이로 나눔 (폰에 미리 받아 둠)
       const gnt = JSON.parse(zlib.gunzipSync(fs.readFileSync('gnt.json.gz')).toString('utf8'));
       for (const [b, chs] of Object.entries(gnt.books)) this.emitFile({ type: 'asset', fileName: `data/gnt/${b}.json`, source: JSON.stringify(chs) });
@@ -106,7 +108,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,json}'],
-        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
+        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'data/kheads.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
         // v1.3.15: 원문 자료(약 11MB)는 미리 받지 않고, 처음 볼 때 받아서 폰에 저장 (업데이트가 빨리 끝나도록)
         runtimeCaching: [{
           urlPattern: ({ url }) => url.pathname.startsWith('/data/gnt/') || url.pathname.startsWith('/data/gntw/'),
