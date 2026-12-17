@@ -1062,6 +1062,14 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .gnt-notes { margin: 8px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
 .gnt-nh { font-weight: 700; font-size: calc(var(--desc) * .85); margin-bottom: 2px; }
 .gnt-n { margin: 2px 0; font-size: calc(var(--desc) * .85); line-height: 1.5; }
+/* v1.3.15 직역 · 원문 설명 */
+.gnt-lit { margin: 8px 0 0; }
+.gnt-lit.wait { font-size: calc(var(--desc) * .8); opacity: .65; }
+.gnt-lit-t { margin: 0; font-size: var(--desc); line-height: 1.6; }
+.gnt-lit-h { display: inline-block; font-size: calc(var(--desc) * .72); font-weight: 700; padding: 1px 7px; margin-right: 6px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); vertical-align: 2px; }
+.gnt-why { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid #c9a227; background: rgba(201, 162, 39, .1); border-radius: 0 8px 8px 0; }
+.gnt-why-p { margin: 3px 0; font-size: calc(var(--desc) * .88); line-height: 1.55; }
+.gnt-why-w { font-weight: 700; margin-right: 2px; }
 .gnt-foot { margin-top: 10px; font-size: calc(var(--desc) * .7); color: var(--muted); line-height: 1.45; }
 .gnt-eds { display: block; margin-top: 3px; }
 .gnt-wait, .gnt-err { color: var(--muted); padding: 6px 0; font-size: calc(var(--desc) * .85); }

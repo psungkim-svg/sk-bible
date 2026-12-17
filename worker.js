@@ -952,6 +952,18 @@ async function handleAsk(request, env) {
       }, () => false);
     }
     /* ---- v1.3.8 📜 말씀 속으로 (작성 → 검사) · 단계마다 D1에 저장해 모두가 같이 씀 ---- */
+    /* ---- v1.3.15 📜 직역 · 원문 설명 (미리 만든 것만 읽음) · 시험 열쇠로 바로 만들어 보기 ---- */
+    if (body.step === 'lit-chap') return litChap(env, body);
+    if (body.step === 'lit-try' && (await isLab(request))) {
+      try {
+        const b = Number(body.b), c = Number(body.c), d = await litChapData(env, b, c);
+        if (!d) return json({ error: 'no data' }, 404);
+        const vs = (Array.isArray(body.vs) ? body.vs : [1]).map(Number).filter(v => v >= 1 && v <= d.v.length).slice(0, 12);
+        const res = await litChunk(env, d, c, vs);
+        if (body.save && (await dbOn(env))) for (const v of vs) if (res[v]) await sharedPut(env, litKey(b, c, v), res[v]);
+        return json({ res });
+      } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
+    }
     if (/^into-/.test(body.step)) {
       const ck = clip(body.ck, 80).replace(/[^\w.,|:-]/g, '');
       if (!ck) return json({ error: '잘못된 요청' }, 400);
@@ -2115,6 +2127,231 @@ async function runPre(env) {
   }
 }
 
+/* ================================================================
+   v1.3.15 📜 직역 · 원문 설명 미리 만들기 (신약 · 마태복음부터 · 2분마다 조금씩)
+   - 자료: 빌드 때 만든 data/gntw/{책}/{장}.json (STEP Bible 헬라어 낱말 · 한국어 뜻표 · 문법 · Abbott-Smith 사전)
+   - 개역개정 문장은 AI에게 주지 않음 → 원문만 보고 옮김
+   - LIT_N 절씩: ① 쓰기 → ② 검사 (직역이 틀린 절은 이유를 붙여 한 번 다시 쓰고 다시 검사 · 그래도 틀리면 직역은 비움)
+   - 원문 설명은 검사에서 걸리면 버림 (자료에 없는 말 · 막연함 · 적용)
+   - 하루(태평양 시간) LIT_MAX 번까지 · 미리 만들기 전체 몫(PRE_GEM_MAX) 안에서
+   ================================================================ */
+const LIT_MAX = 150;       // 하루 가벼운 모델 요청 수 (승인된 계획: 직역 + 원문 설명 ~150)
+const LIT_N = 8;           // 한 번에 쓰는 절 수
+const LIT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
+const LIT_ORDER = Array.from({ length: 27 }, (_, i) => 39 + i).flatMap(b => Array.from({ length: CH[b] }, (_, i) => [b, i + 1]));
+const litKey = (b, c, v) => `${CACHE_VER}|lt|${b}.${c}.${v}`;
+const LIT_W_PROMPT = `너는 신약 헬라어 원문을 한국어로 옮기는 성경 언어학자다. 자료에는 몇 절의 헬라어 원문이 낱말마다 [헬라어 = 한국어 뜻 · 문법] 으로 풀려 있고, 그 아래 주요 낱말의 사전 설명(Abbott-Smith, 영어)이 있다. 이 자료는 STEP Bible(Tyndale House)에서 왔다.
+
+할 일 (절마다 두 가지):
+1) 직역: 그 절의 헬라어를 한국어로 충실하게 옮긴 한 줄.
+2) 원문 설명: 한국어 번역으로는 드러나지 않지만 원문에서는 분명히 보이는 점이 있을 때만, 짧은 설명 0~2개.
+
+가장 중요한 원칙: 어떤 한국어 성경 번역(개역개정 등)의 문장이나 낱말 선택도 따르지 않는다. 오직 주어진 헬라어 낱말·문법·사전 설명만 보고 옮긴다. 기억하는 번역문을 옮겨 적지 않는다.
+
+직역 규칙
+- 헬라어에 있는 낱말은 하나도 빠뜨리지 않고, 없는 뜻은 더하지 않는다. 우리말이 되게 하려고 꼭 넣어야 하는 말은 [ ] 안에 넣는다 (예: [그가]).
+- 시제·법·태·인칭·수를 지킨다. 현재는 현재로 (이야기 속 현재 "말한다"도 그대로), 명령은 명령으로, 수동은 수동으로, 분사는 "~하면서/~한 후/~하는" 중 문법에 맞게.
+- 모든 낱말은 지금 교회나 한국어 성경에서 어떻게 부르든 상관없이 원어 뜻 그대로 옮긴다. 굳어진 번역어(성령, 독생자, 일용할, 세례, 인자, 천사, 사도, 복음, 회개, 귀신, 서기관 등)로 바꾸지 않는다 (예: πνεῦμα ἅγιον → 거룩한 영, μονογενής → 하나뿐인, υἱὸς τοῦ ἀνθρώπου → 사람의 아들).
+- 원어 뜻을 조금도 바꾸지 않는다. 한국어 한 낱말이 원어 뜻과 어긋나면(뜻이 더해지거나 빠지면) 풀어서 쓴다 (예: ἀφίημι 의 "두고 떠나다" 갈래를 "떠나다"로 줄이지 않음). 낱말 뜻에 "(?)" 가 붙어 있으면 (사전도 뜻이 확실하지 않다고 하는 낱말) 직역에서도 그 낱말 뒤에 (?) 를 붙인다.
+- 낱말 뜻은 주어진 한국어 뜻을 기본으로 하되 문맥에 맞게 자연스럽게 활용한다 (조사·어미를 붙임). 사람·땅 이름은 주어진 한국어 뜻을 글자 그대로 쓴다 (예: 예수스(예수), 아모스(아몬)). 이름이 아닌 낱말 뜻에 붙은 괄호는 설명이므로 직역에서는 괄호 앞의 말로 옮긴다 (예: 일어남(부활) → 일어남). 다만 뜻이 헷갈릴 수 있는 말은 처음 한 번 괄호를 둔다 (예: 사자(보냄받아 전하는 자)). 같은 절 안에서 두 번째부터는 괄호를 빼도 된다.
+- 관사는 보통 옮기지 않는다 (지시의 힘이 분명할 때만 "그").
+- 하나님·예수에 대한 말은 높임말(~께서, ~하신다), 그 밖에는 평어로 쓴다. 문장 끝은 "~다", 명령은 "~하라".
+- 하나님이나 예수를 부르며 말할 때(기도 등)는 "너" 대신 "당신"을 쓰고, 그분께 드리는 명령형은 "~해 주십시오" 꼴로 쓴다 (예: 주십시오, 거룩하게 되게 해 주십시오).
+- 우리말 어순으로 자연스럽게 하되, 원문이 강조하려고 앞에 둔 말은 되도록 앞에 둔다.
+- † 표시가 붙은 낱말(일부 사본에만 있는 말)은 직역에 넣지 않는다. 절 전체가 † 이면 직역을 빈 문자열로 둔다.
+
+원문 설명 규칙
+- 꼭 필요한 곳에만 쓴다. 대부분의 절은 설명이 없는 것(빈 배열)이 정상이고, 있어도 한 절에 하나가 보통이다 (많아야 둘).
+- 쓸 만한 것 (이런 것이 분명할 때만): 같은 낱말이 다른 뜻으로 거듭 쓰인 말놀이 (예: 죽은 자들이 죽은 자들을), 사전 설명이 뜻이 불확실하다고 밝히거나 한국어 한 낱말로 담기지 않는 뜻의 폭을 보여 주는 낱말, 한국어 번역에서 사라지는 원문의 특징 (같은 말의 반복, 강조하려고 앞에 둔 말, οὐ μή 같은 이중 부정, 행동한 이를 말하지 않는 수동태), 직역에서 고르기 어려웠던 낱말의 다른 가능한 뜻.
+- 쓰지 않는 것: 흔한 시제·법을 그냥 설명하는 말 ("현재 명령이므로 계속 따르라는 뜻", "부정과거라 단번에" 같은 것 — 과장되기 쉬우므로 쓰지 않는다), "단번에", "결코", "단호하게" 같은 과장, 역사·신학·해석·적용·교훈.
+- 근거는 주어진 문법 표시와 사전 설명뿐이다. 거기에 없는 사실을 덧붙이지 않는다.
+- 설명 하나는 1~2문장, "~입니다"체. 설명하는 헬라어 낱말을 w 에 그 절의 글자 그대로 쓴다.
+- 막연한 말("깊은 의미가 있습니다") 금지. 사본 차이는 따로 보여 주므로 설명하지 않는다.
+- 주어진 절은 하나도 빠짐없이 모두 출력한다 (설명이 없어도 직역은 꼭).
+
+출력: JSON 객체 하나만. 다른 글은 쓰지 않는다. 주어진 절을 빠짐없이 순서대로.
+{"v":[{"n":22,"lit":"직역","notes":[{"w":"ἄφες","t":"설명"}]}]}
+n 은 절 번호(숫자).`;
+const LIT_C_PROMPT = `너는 신약 헬라어 번역의 검사자다. 자료에는 절마다 헬라어 낱말 [헬라어 = 한국어 뜻 · 문법] 과 사전 설명이 있고, 그 아래 검사할 한국어 직역 [번호L] 과 원문 설명 [번호N1] 들이 있다.
+다음 중 하나라도 해당하는 것만 골라낸다:
+직역(L): 헬라어 낱말을 빠뜨림 · 원문에 없는 뜻을 더함 ([ ] 안은 괜찮음) · 시제/법/태/인칭/수/주어를 틀리게 옮김 · 낱말 뜻을 잘못 옮김 (원어 뜻과 다른 한국어 낱말로 바꾸거나, 교회에서 굳어진 말로 바꿔 원어 뜻이 달라진 것 포함) · † 낱말을 넣음 · 뜻이 통하지 않는 문장.
+설명(N): 주어진 문법·사전 설명에 없는 내용(역사·신학·해석, "신적 수동태" 같은 해석 용어)을 말함 · 문법을 틀리게 설명 · 흔한 시제·법을 그냥 설명하거나 "단번에/계속해서/결코"처럼 시제 뜻을 부풀림 · 한국어 번역 이야기 · 막연함 · 적용/교훈 · 설명할 가치가 없는 당연한 말.
+어순·조사·자연스러운 풀어 쓰기·높임말 같은 사소한 차이는 문제 삼지 않는다.
+출력: JSON 하나만. {"bad":[{"id":"22L","why":"무엇이 틀렸는지 짧게"}]} · 문제없으면 {"bad":[]}`;
+const LIT_BAN = /(야 합니다|야 하겠|합시다|바랍니다|기도하|기도합|아멘|우리도 |본받|교훈|우리 삶|오늘날 우리|오늘 우리|깊은 의미|중요한 의미|큰 의미|놀라운 은혜|중요한 진리)/;
+// 흔한 시제 설명 · 과장 · 해석 용어 · 번역 이야기는 원문 설명에서 뺌
+const LIT_NOTE_BAN = /(시제로|시제를|분사로서|태로서|법으로서|명령법으로|단번|단호|결코|지속|계속해서|신적 수동|번역되|번역은|번역에서|번역하|개역|강조합니다)/;
+const grNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\u0370-\u03ff\u1f00-\u1fff]/g, '').toLowerCase();
+
+const GW = new Map();
+async function litChapData(env, b, c) {
+  const k = `${b}.${c}`;
+  if (GW.has(k)) return GW.get(k);
+  if (CRONL) CRONL.sub++;
+  const r = await env.ASSETS.fetch(new Request(`https://assets.local/data/gntw/${b}/${c}.json`));
+  const j = r.ok ? await r.json().catch(() => null) : null;
+  if (j && Array.isArray(j.v)) { if (GW.size > 4) GW.clear(); GW.set(k, j); return j; }
+  return null;
+}
+/** AI에게 줄 자료: 절마다 낱말 풀이 + 그 절들에 나오는 주요 낱말의 사전 설명 */
+function litInput(d, c, vs) {
+  const used = new Set();
+  const lines = vs.map(v => {
+    const ws = d.v[v - 1] || [];
+    ws.forEach(w => { if (w[1] !== '관사') used.add(w[4]); });
+    return `[${c}:${v}] ` + ws.map(([g, ko, m, f]) => `${f === 'x' ? '†' : ''}${g} = ${ko}${m ? ' · ' + m : ''}`).join(' / ');
+  });
+  const lex = [...used].map(li => d.lx[li]).filter(Boolean).map(([lem, s, eng, def]) => `${lem} (${s}) ${eng}: ${def}`);
+  return `${lines.join('\n')}\n\n사전 설명 (Abbott-Smith):\n${lex.join('\n')}`;
+}
+function litParse(o, d, vs) {
+  const out = {};
+  for (const x of Array.isArray(o?.v) ? o.v : []) {
+    const n = Number(x?.n);
+    if (!vs.includes(n) || out[n]) continue;
+    const ws = d.v[n - 1] || [];
+    const allX = ws.length > 0 && ws.every(w => w[3] === 'x');
+    let lit = clip(x?.lit, 600).replace(/\s+/g, ' ').trim();
+    if (allX || !/[가-힣]/.test(lit) || LIT_BAN.test(lit)) lit = '';
+    // 이름은 낱말 뜻표 그대로 (예: "예수께서" → "예수스(예수)께서") · 절마다 처음 한 번만
+    if (lit) for (const w of ws) {
+      const m = /^([가-힣 ]+)\(([가-힣 ·]+)\)$/.exec(w[1] || '');
+      if (!m || !/이름/.test(w[2] || '') || lit.includes(w[1])) continue;
+      // 헬라어 발음만 썼으면 괄호(성경의 이름)를 붙이고, 성경의 이름만 썼으면 헬라어 발음을 앞에 · 예: 요세스(요세·요셉)
+      const hit = [m[1], ...m[2].split('·')].map(t => t.trim()).filter(Boolean).find(t => lit.includes(t));
+      if (!hit) continue;
+      const at = lit.indexOf(hit);
+      if (at >= 0) lit = lit.slice(0, at) + w[1] + lit.slice(at + hit.length);
+    }
+    const gs = new Set(ws.map(w => grNorm(w[0])));
+    const notes = (Array.isArray(x?.notes) ? x.notes : []).slice(0, 2).map(t => ({ w: clip(t?.w, 60).trim(), t: clip(t?.t, 360).replace(/\s+/g, ' ').trim() }))
+      .filter(t => t.w && /[가-힣]/.test(t.t) && !LIT_BAN.test(t.t) && !LIT_NOTE_BAN.test(t.t) && t.w.split(/\s+/).every(g => gs.has(grNorm(g))));
+    out[n] = { lit, notes };
+  }
+  return out;
+}
+async function litCheck(env, d, c, res) {
+  const vs = Object.keys(res).map(Number).filter(v => res[v].lit || res[v].notes.length);
+  if (!vs.length) return { bad: new Map(), model: '' };
+  const items = vs.flatMap(v => [res[v].lit ? `[${v}L] ${res[v].lit}` : '', ...res[v].notes.map((t, i) => `[${v}N${i + 1}] (${t.w}) ${t.t}`)]).filter(Boolean);
+  const r = await litLLM(env, LIT_C_PROMPT, `${litInput(d, c, vs)}\n\n검사할 것:\n${items.join('\n')}`, { max_tokens: 4000, effort: 'low', models: LIT_MODELS });
+  const bad = new Map();
+  for (const x of Array.isArray(r.out?.bad) ? r.out.bad : []) { const id = String(x?.id || '').trim().toUpperCase(); if (id) bad.set(id, clip(x?.why, 200)); }
+  return { bad, model: r.model };
+}
+/** 몇 절을 쓰고 검사 → { 절: {lit, notes, m} } */
+async function litChunk(env, d, c, vs) {
+  const input = litInput(d, c, vs);
+  const w = await litLLM(env, LIT_W_PROMPT, input, { max_tokens: 8000, effort: 'medium', models: LIT_MODELS });
+  let res = litParse(w.out, d, vs);
+  let ck = await litCheck(env, d, c, res);
+  const redo = Object.keys(res).map(Number).filter(v => ck.bad.has(`${v}L`));
+  const lost = vs.filter(v => !res[v] && !(d.v[v - 1] || []).every(x => x[3] === 'x'));
+  const again = [...redo, ...lost];
+  const drop = (r, bad) => { for (const v of Object.keys(r)) r[v].notes = r[v].notes.filter((_, i) => !bad.has(`${v}N${i + 1}`)); };
+  drop(res, ck.bad);
+  if (again.length) {
+    const why = redo.map(v => `${c}:${v} 앞의 직역 "${res[v].lit}" 의 문제: ${ck.bad.get(`${v}L`)}`).join('\n');
+    try {
+      const w2 = await litLLM(env, LIT_W_PROMPT, `${litInput(d, c, again)}${why ? `\n\n(주의: 아래 문제를 고쳐서 다시 옮기세요)\n${why}` : ''}`, { max_tokens: 6000, effort: 'medium', models: LIT_MODELS });
+      const r2 = litParse(w2.out, d, again);
+      const ck2 = await litCheck(env, d, c, r2);
+      drop(r2, ck2.bad);
+      for (const v of again) {
+        if (!r2[v]) { if (res[v]) res[v].lit = ''; continue; }
+        if (ck2.bad.has(`${v}L`)) r2[v].lit = '';
+        res[v] = { lit: r2[v].lit, notes: r2[v].notes.length ? r2[v].notes : (res[v]?.notes || []) };
+      }
+    } catch { for (const v of redo) res[v].lit = ''; }
+  }
+  for (const v of Object.keys(res)) res[v].m = w.model;
+  return res;
+}
+async function litPick(env) {
+  // 누군가 펴 본 장(아직 없는 것) 먼저 → 아니면 마태복음부터 차례로
+  let want = null;
+  try { want = JSON.parse((await metaGet(env, 'lwant')) || 'null'); } catch { /* */ }
+  const pos = Number(await metaGet(env, 'lpos')) || 0;
+  const cand = want && LIT_ORDER.findIndex(([b, c]) => b === want[0] && c === want[1]) >= 0 ? [want] : [];
+  for (let i = pos; i < LIT_ORDER.length && cand.length < 3; i++) cand.push(LIT_ORDER[i]);
+  for (const [b, c] of cand) {
+    const d = await litChapData(env, b, c);
+    if (!d) continue;
+    const keys = d.v.map((_, i) => litKey(b, c, i + 1));
+    const has = await haveKeys(env, keys);
+    const miss = d.v.map((_, i) => i + 1).filter(v => !has.has(litKey(b, c, v)));
+    if (want && b === want[0] && c === want[1]) await metaSet(env, 'lwant', '');
+    if (miss.length) return { b, c, miss };
+    const at = LIT_ORDER.findIndex(([x, y]) => x === b && y === c);
+    if (at === pos) await metaSet(env, 'lpos', pos + 1);
+  }
+  return null;
+}
+let CRONL = null;
+let LITC = { n: 0 };   // 이번에 쓴 요청 수 (미리 만들기와 같은 때 돌아도 섞이지 않게 따로 셈)
+const litLLM = async (...a) => { const r = await intoLLM(...a); LITC.n++; return r; };
+async function runLit(env) {
+  if (!env.GEMINI_KEY || !env.DB || !env.ASSETS) return;
+  const st = { sub: 0, log: [], made: 0 };
+  env = { ...env, DB: countingDB(env.DB, st) };
+  dbReady = false;
+  if (!(await dbOn(env))) return;
+  const now = Date.now();
+  if (Number(await metaGet(env, 'llock')) > now - 170e3) return;
+  if ((await metaGet(env, 'loff')) === '1') return;   // 끄기
+  const day = pday();
+  const n0 = Number(await metaGet(env, 'lq|' + day)) || 0;
+  if (n0 >= LIT_MAX - 3) return;
+  if ((await gemCount(env)) >= PRE_GEM_MAX) return;   // 미리 만들기 전체 몫 안에서
+  await metaSet(env, 'llock', now);
+  await gemLoadOut(env);
+  CRONL = st; LITC = { n: 0 };
+  try {
+    let job = null;
+    try { job = JSON.parse((await metaGet(env, 'ljob')) || 'null'); } catch { /* */ }
+    if (!job || !job.miss?.length) job = await litPick(env);
+    if (!job) { st.log.push('신약 다 만듦'); return; }
+    const d = await litChapData(env, job.b, job.c);
+    if (!d) { await metaSet(env, 'ljob', ''); return; }
+    const vs = job.miss.slice(0, LIT_N);
+    const res = await litChunk(env, d, job.c, vs);
+    const rows = vs.filter(v => res[v]).map(v => env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(litKey(job.b, job.c, v), JSON.stringify(res[v]), Date.now()));
+    // 통째로 † 인 절(일부 사본에만 있는 절)은 빈 것으로 저장해 다시 하지 않음
+    for (const v of vs) if (!res[v] && (d.v[v - 1] || []).every(w => w[3] === 'x')) rows.push(env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(litKey(job.b, job.c, v), JSON.stringify({ lit: '', notes: [] }), Date.now()));
+    if (rows.length) await env.DB.batch(rows);
+    st.made = rows.length;
+    const fails = (job.fail || 0) + (rows.length ? 0 : 1);
+    job.miss = rows.length || fails >= 3 ? job.miss.slice(LIT_N) : job.miss;   // 같은 곳에서 3번 실패하면 건너뜀
+    job.fail = rows.length ? 0 : fails;
+    st.log.push(`${KO_NAME[job.b]} ${job.c}:${vs[0]}-${vs[vs.length - 1]} → ${rows.length}절`);
+    await metaSet(env, 'ljob', job.miss.length ? JSON.stringify(job) : '');
+  } catch (e) {
+    st.log.push('오류: ' + String(e?.message || e).slice(0, 120));
+  } finally {
+    const n = LITC.n; CRONL = null;
+    if (n) {
+      try { await env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + ?").bind('lq|' + day, String(n), n).run(); } catch { /* */ }
+    }
+    await metaSet(env, 'llock', 0);
+    await metaSet(env, 'llast', JSON.stringify({ t: new Date(now).toISOString(), ms: Date.now() - now, made: st.made, gem: n, log: st.log.slice(0, 6) }));
+  }
+}
+/** 📜 장을 펴면: 이 장의 직역 · 원문 설명을 한꺼번에 (없는 장이면 다음에 먼저 만들도록 적어 둠) */
+async function litChap(env, body) {
+  const b = Number(body.b), c = Number(body.c), n = Math.min(Number(body.n) || 0, 80);
+  if (!(b >= 39 && b <= 65 && c >= 1 && c <= CH[b] && n >= 1) || !(await dbOn(env))) return json({ v: {} });
+  const v = {};
+  try {
+    const ks = Array.from({ length: n }, (_, i) => litKey(b, c, i + 1));
+    const r = await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).all();
+    for (const row of r.results || []) {
+      try { const x = JSON.parse(row.v); v[Number(row.k.split('.').pop())] = { lit: x.lit || '', notes: x.notes || [] }; } catch { /* */ }
+    }
+  } catch { /* */ }
+  if (Object.keys(v).length < n) { try { await metaSet(env, 'lwant', JSON.stringify([b, c])); } catch { /* */ } }
+  return json({ v });
+}
+
 /** 📖 장을 펴면: 이 장에서 이미 만들어진 말씀 속으로를 한꺼번에 (폰에 저장해 두면 누르는 즉시 열림) */
 async function intoChap(env, body) {
   const b = Number(body.b), c = Number(body.c), n = Math.min(Number(body.n) || 0, 176);
@@ -2159,6 +2396,8 @@ export default {
         const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');
         if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
+        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(`${CACHE_VER}|lt|`, `${CACHE_VER}|lt}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
+        if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
       } catch { /* 무시 */ }
       return json({ ok: true, ai: !!env.AI, shared: true, gemini: !!env.GEMINI_KEY, spentToday: Math.round(await spentToday(env)), preToday: made, lastCron: JSON.parse((await metaGet(env, 'last')) || 'null'), pre });
     }
@@ -2167,6 +2406,7 @@ export default {
   // 🌙 저녁 미리 만들기 — wrangler.jsonc 의 "triggers" 시간에 Cloudflare가 부름
   async scheduled(event, env, ctx) {
     if (event.cron === '* * * * *') ctx.waitUntil(runPre(env));   // v1.3.11 말씀 속으로 미리 만들기 (1분마다)
+    else if (event.cron === '*/2 * * * *') ctx.waitUntil(runLit(env));   // v1.3.15 직역 · 원문 설명 (2분마다)
     else ctx.waitUntil(runCron(env));
   },
 };

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { morphLong, wordKo, type GLex, type GWord } from './gntData';
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const BUILD_TIME = new Date().toISOString();
@@ -51,6 +52,20 @@ function flatAssets(): Plugin {
       const gnt = JSON.parse(zlib.gunzipSync(fs.readFileSync('gnt.json.gz')).toString('utf8'));
       for (const [b, chs] of Object.entries(gnt.books)) this.emitFile({ type: 'asset', fileName: `data/gnt/${b}.json`, source: JSON.stringify(chs) });
       this.emitFile({ type: 'asset', fileName: 'data/gnt/lex.json', source: JSON.stringify(gnt.lex) });
+      // v1.3.15 서버가 직역 · 원문 설명을 미리 만들 때 읽는 장별 자료 (폰에는 받지 않음)
+      //   v: 절마다 낱말 [헬라어, 한국어 뜻, 문법(한국어), 표시, 낱말번호] · lx: 낱말번호 → [원형, 번호, 영어 뜻, 사전 설명 앞부분]
+      for (const [b, chs] of Object.entries(gnt.books as Record<string, string[][]>)) {
+        chs.forEach((vs, ci) => {
+          const lx: Record<number, [string, string, string, string]> = {};
+          const v = vs.map(line => line.split(' ').filter(Boolean).map(w => {
+            const [g, li36, m, f = ''] = w.split('|');
+            const li = parseInt(li36, 36), e = gnt.lex[li] as GLex;
+            if (!m.startsWith('T-') && !lx[li]) lx[li] = [e[1], e[0], e[6], String(gnt.defs[li] || '').replace(/\s+/g, ' ').slice(0, 420)];
+            return [g, m.startsWith('T-') ? '관사' : wordKo({ g, li, m, f: f as GWord['f'], alt: '' }, e).ko, morphLong(m), f, li];
+          }));
+          this.emitFile({ type: 'asset', fileName: `data/gntw/${b}/${ci + 1}.json`, source: JSON.stringify({ v, lx }) });
+        });
+      }
       for (let i = 0; i * 600 < gnt.defs.length; i++) this.emitFile({ type: 'asset', fileName: `data/gnt/def/${i}.json`, source: JSON.stringify(gnt.defs.slice(i * 600, i * 600 + 600)) });
       // 설정 화면에서 "최신 버전"을 확인할 때 쓰는 파일
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: pkg.version, buildTime: BUILD_TIME }) });
@@ -91,7 +106,13 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,json}'],
-        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'sw-extra.js'],
+        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
+        // v1.3.15: 원문 자료(약 11MB)는 미리 받지 않고, 처음 볼 때 받아서 폰에 저장 (업데이트가 빨리 끝나도록)
+        runtimeCaching: [{
+          urlPattern: ({ url }) => url.pathname.startsWith('/data/gnt/') || url.pathname.startsWith('/data/gntw/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'sk-gnt-v1', expiration: { maxEntries: 400 } }
+        }],
         importScripts: ['/sw-extra.js'],
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

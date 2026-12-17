@@ -70,6 +70,14 @@ export async function applyUpdate() {
   }
   // 아직 다 받지 않았으면: 받고 → 준비되면 바로 바꿈
   try { await reg?.update(); } catch { /* */ }
+  // v1.3.15: 새 버전을 아직 받는 중이면 다 받을 때까지 기다렸다가 바꿈 (예전엔 4초 뒤 그냥 새로 고침 → 옛 버전 그대로였음)
+  const inst = reg?.installing;
+  if (inst && !reg?.waiting) {
+    await new Promise<void>(res => {
+      const t = setTimeout(res, 90000);
+      inst.addEventListener('statechange', () => { if (inst.state === 'installed' || inst.state === 'redundant') { clearTimeout(t); res(); } });
+    });
+  }
   const w = reg?.waiting;
   if (w) { w.postMessage({ type: 'SKIP_WAITING' }); setTimeout(() => location.reload(), 1500); return; }
   setTimeout(() => location.reload(), 4000);
@@ -83,6 +91,13 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['1.3.15', [
+    '해설 개편 3단계: 📜 원문 해석에 직역 한 줄과 💡 원문 설명(꼭 필요한 곳에만)이 붙음 — 서버가 마태복음부터 차례로 미리 만들어 둠',
+    '낱말 뜻 · 직역 모두 헬라어 원문 · 문법 · 사전만 보고 새로 옮김 (어떤 한국어 번역도 따르지 않음) — 예: 침례를 주다, 예수스(예수), 요안네스(요한)',
+    '원어 뜻을 조금도 바꾸지 않게 다시 손봄 — 교회에서 굳어진 말 대신 원어 뜻 그대로 (예: 사자(보냄받아 전하는 자), 보냄받은 사람, 좋은 소식, 마음을 바꾸다, 악한 영, 율법 학자) · ἀφίημι = (무엇을) 두고 떠나다',
+    '이름은 원문 발음 뒤 괄호에 성경의 이름 (예: 아모스(아몬), 요세스(요세·요셉), 루키오스(루기오·누기오)) · 사전도 뜻이 확실하지 않은 낱말은 (?) 표시 (예: 다음 날의(?))',
+    '🔧 업데이트를 눌러도 새 버전으로 바뀌지 않던 문제 고침 — 원문 자료(약 11MB)를 미리 받지 않고 처음 볼 때 받도록 해서 업데이트가 빨리 끝나고, 다 받을 때까지 기다렸다가 바꿈',
+  ]],
   ['1.3.14', [
     '해설 개편 2단계: 신약 구절을 누르면 맨 위에 📜 원문 해석 — 헬라어 낱말마다 한국어 뜻과 문법(명령·과거 등)',
     '낱말을 누르면 사전 창: 원형 · 읽는 법 · 뜻 · 다른 뜻 · 이 자리의 문법 · 신약에 나오는 횟수 · 영어 사전 원문',

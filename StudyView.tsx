@@ -10,8 +10,8 @@ import { PtList } from './Pt';
 import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
 import { useBackClose } from './utils';
-import OrigBox from './Gnt';
-import { hasGnt } from './gnt';
+import OrigBox from './OrigBox';
+import { hasGnt } from './gntData';
 import { Chev } from './ToolIcons';
 
 type TabId = 'explain' | 'xref' | 'lex';
