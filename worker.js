@@ -1015,7 +1015,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
     if (body.step === 'lab-meta' && (await isLab(request))) {
       const out = {};
-      for (const k of ['poff', 'loff', 'ppause', 'pstop', 'ln']) {
+      for (const k of ['poff', 'loff', 'ppause', 'pstop', 'ln', 'lwn', 'ldone']) {
         if (body.set && typeof body.set[k] === 'string') await metaSet(env, k, clip(body.set[k], 200));
         out[k] = await metaGet(env, k);
       }
@@ -1039,9 +1039,9 @@ async function handleAsk(request, env) {
       // v2.0.4: "의문" 절 목록 (검사 두 번 중 한 번만 틀렸다고 한 절) · 시험 열쇠로만 · 읽기만 함
       try {
         if (!(await dbOn(env))) return json({ v: [] });
-        const r = await env.DB.prepare("SELECT k, v FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%' LIMIT 100").bind(LIT_P, `${CACHE_VER}|lt2}`).all();
+        const r = await env.DB.prepare("SELECT k, v FROM ai WHERE k >= ? AND k < ? AND (v LIKE '%\"q\":\"%' OR v LIKE '%\"rd\":1%') LIMIT 400").bind(LIT_P, `${CACHE_VER}|lt2}`).all();
         const v = [];
-        for (const row of r.results || []) { try { const x = JSON.parse(row.v); if (x.q) v.push({ k: row.k.split('|').pop(), lit: x.lit || '', q: x.q, m: x.m || '' }); } catch { /* */ } }
+        for (const row of r.results || []) { try { const x = JSON.parse(row.v); if (x.q || x.rd) v.push({ k: row.k.split('|').pop(), lit: x.lit || '', q: x.q || '', m: x.m || '', qc: x.qc || '', qbad: x.qbad || '', rd: x.rd || 0, old: x.old || '', qfail: x.qfail || '' }); } catch { /* */ } }
         return json({ v });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 200) }, 500); }
     }
@@ -2267,6 +2267,19 @@ const LIT_MAX_PAUSE = 450; // v1.3.17 ⑦ 해설 미리 만들기가 쉬는 날�
    - 좋은 모델이 모두 안 되면 가벼운 모델로 대신 쓰지 않고 다음 차례를 기다림 */
 const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen'];
 const LIT_W_CAP = { 'gemini-4-hydrogen': 12 };
+/* v2.0.5 모델마다 한 번에 쓰는 절 수 (실제로 시험해서 된 만큼만)
+   - 3.6-flash: 26절 시험 통과 (84초) → 24
+   - 3-flash-preview: 24절은 생각이 너무 길어 글자 한도에 걸림 (12/17 두 번) → 14
+   - 3.8-flash: 24절 시험 때 구글이 바빠서(503) 확인 못 함 → 14 (시험 뒤 올림)
+   - 4-hydrogen: 느림 (24절 125초 → 끊김) → 14
+   - 하루에 두 번 끊기면(524 · 시간 초과 · 글자 한도) 그 모델은 그날 14절로 */
+const LIT_W_N = { 'gemini-3.6-flash': 24, 'gemini-3.8-flash': 14, 'gemini-3-flash-preview': 14, 'gemini-4-hydrogen': 14 };
+async function litWN(env, m) {
+  let base = LIT_W_N[m] || 14;
+  try { const o = JSON.parse((await metaGet(env, 'lwn')) || '{}'); const x = Number(o?.[m]); if (x >= 6 && x <= 26) base = x; } catch { /* */ }   // 시험해서 된 모델만 관리자가 올림 (meta lwn)
+  const s = Number(await metaGet(env, `lw524|${m}|${pday()}`)) || 0;
+  return s >= 2 ? Math.min(base, 14) : base;
+}
 // 어려운 장: 가벼운 모델 대신 (쓴 것과 다른) 좋은 모델이 검사
 const LIT_HARD = new Set(['39.5', '39.6', '39.16', '44.9', '45.14', '57.6', '58.2', '61.3']);
 async function lwAdd(env, m) { try { await env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1").bind(`lw|${m}|${pday()}`).run(); } catch { /* */ } }
@@ -2432,9 +2445,34 @@ async function litCheck(env, d, c, res, hard = false, writer = '') {
   return { bad, one, model: ok[0].model, n: 2 };
 }
 /** v2.0.0 한 번 쓰고 검사 → { ok: {절: {lit, notes, m}}, bad: Map(절 → 이유) } · why = {절: 지난번 문제} */
-async function litOnce(env, d, b, c, vs, why = {}) {
-  const fix = vs.filter(v => why[v]).map(v => `${c}:${v} ${why[v]}`);
-  const w = await litWriteLLM(env, litInput(d, c, vs) + (fix.length ? `\n\n(주의: 아래 절은 지난번 직역에 문제가 있었으니 고쳐서 옮기세요)\n${fix.join('\n')}` : ''));
+async function litOnce(env, d, b, c, vs0, why = {}) {
+  // v2.0.5 좋은 모델을 차례로 · 모델마다 자기가 감당하는 절 수까지만 (앞 모델이 바쁘면 다음 모델은 자기 절 수로 줄여서)
+  const ws0 = await litWriters(env);
+  if (!ws0.length) throw new Error('좋은 모델이 오늘은 모두 쉼 → 내일');
+  const cap = await litN(env), tries = [];
+  // 이번 절 수를 감당하는 모델 가운데 몫이 작은 모델부터 (적은 절 · 다시 쓰기에 3.6-flash 의 큰 몫을 쓰지 않게) · 감당 못 하는 모델은 뒤에 (그때는 자기 절 수로 줄여서)
+  const wn = new Map(); for (const m of ws0) wn.set(m, Math.min(cap, await litWN(env, m)));
+  const ws = [...ws0].sort((x, y) => (wn.get(x) >= vs0.length ? 0 : 1) - (wn.get(y) >= vs0.length ? 0 : 1) || (wn.get(x) >= vs0.length ? wn.get(x) - wn.get(y) : wn.get(y) - wn.get(x)) || ws0.indexOf(x) - ws0.indexOf(y));
+  let w = null, vs = vs0;
+  for (const m of ws) {
+    const vv = vs0.slice(0, wn.get(m));
+    const fix = vv.filter(v => why[v]).map(v => `${c}:${v} ${why[v]}`);
+    try {
+      w = await litLLM(env, LIT_W_PROMPT, litInput(d, c, vv) + (fix.length ? `\n\n(주의: 아래 절은 지난번 직역에 문제가 있었으니 고쳐서 옮기세요)\n${fix.join('\n')}` : ''), { max_tokens: 30000, effort: 'medium', models: [m], stream: true, haltOn: /gemini 524|timed? ?out|aborted/i });
+      await lwAdd(env, w.model);
+      vs = vv;
+      break;
+    } catch (e) {
+      const t = (Array.isArray(e?.tries) && e.tries.length ? e.tries : [{ model: m, err: String(e?.message || e).slice(0, 200) }]);
+      tries.push(...t);
+      // 오래 걸려 끊긴 것(524 · 시간 초과 · 글자 한도)은 그 모델에 한 번 적고 이번 차례는 끝냄 (같은 차례에 또 오래 기다리지 않게)
+      if (/ 524|timeout|aborted|timed out|MAX_TOKENS/i.test(JSON.stringify(t) + String(e?.message || ''))) {
+        try { await env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1").bind(`lw524|${m}|${pday()}`).run(); } catch { /* */ }
+        break;
+      }
+    }
+  }
+  if (!w) { const e = new Error('AI를 사용할 수 없습니다'); e.tries = tries; throw e; }
   const res = litParse(w.out, d, vs);
   const ck = await litCheck(env, d, c, res, LIT_HARD.has(`${b}.${c}`), w.model);
   const ok = {}, bad = new Map();
@@ -2445,7 +2483,7 @@ async function litOnce(env, d, b, c, vs, why = {}) {
     if (ck.bad.has(`${v}L`)) { bad.set(v, `앞의 직역 "${clip(r.lit, 200)}" 의 문제: ${ck.bad.get(`${v}L`)}`); continue; }
     ok[v] = { lit: r.lit, notes: [], m: w.model, ...(ck.one?.has(`${v}L`) ? { q: ck.one.get(`${v}L`) } : {}) };   // v2.0.2 q = 검사 한 번만 걸린 이유 (의문 · 나중에 다시 봄)
   }
-  return { ok, bad, model: w.model };
+  return { ok, bad, model: w.model, vs };
 }
 /** 몇 절을 쓰고 검사 → { 절: {lit, notes, m} } (시험 경로 lit-try 용 · 틀린 절은 곧바로 한 번 더) */
 async function litChunk(env, d, c, vs) {
@@ -2627,6 +2665,13 @@ async function litMapStep(env, st) {
     const auto = new Map();
     for (const it of items) { const m = litMapCheck(d.v[it.v - 1] || [], it.x.lit, litAutoMap(d.v[it.v - 1] || [], it.x.lit)); if (m) auto.set(it.v, m); }
     const done = items.filter(it => auto.has(it.v) && litMapCover(d.v[it.v - 1] || [], auto.get(it.v)) >= 0.85);
+    if (!done.length && (await metaGet(env, 'ldone')) !== '1') {   // v2.0.5 신약 직역이 끝날 때까지 AI 연결은 미룸 → 가벼운 모델의 하루 몫을 직역 검사에 (기계 연결은 계속)
+      let later = []; try { later = JSON.parse((await metaGet(env, 'lmql')) || '[]'); } catch { /* */ }
+      if (!later.includes(q[0])) later.push(q[0]);
+      await metaSet(env, 'lmql', JSON.stringify(later.slice(-400)));
+      q.shift(); await metaSet(env, 'lmq', JSON.stringify(q));
+      continue;
+    }
     const part = done.length ? done.slice(0, 60) : items.slice(0, LIT_M_N);
     let w = null;
     if (!done.length) {
@@ -2652,6 +2697,60 @@ async function litMapStep(env, st) {
   }
   await metaSet(env, 'lmq', '[]');
   return false;
+}
+/* v2.0.5 "의문" 절 (가벼운 검사 두 번 중 한 번만 틀렸다고 한 절) → 좋은 모델이 다시 검사
+   - 하루 1번 (신약 직역이 다 끝난 뒤에는 6번) · 한 번에 한 장의 의문 절 20개까지
+   - 맞다고 하면 qc(검사한 모델)만 적음 · 틀렸다고 하면 qbad(이유)를 적고 다시 쓰기 줄(lredo)에 넣음
+   - 다시 쓴 절(rd)은 다시 검사하지 않음 (오가며 계속 고치지 않게 · 주간 보고로 사람이 봄) */
+async function litDoubtStep(env, st) {
+  const day = pday();
+  const lim = (await metaGet(env, 'ldone')) === '1' ? 6 : 1;
+  const used = Number(await metaGet(env, `ldq|${day}`)) || 0;
+  if (used >= lim) return false;
+  const ws = await litWriters(env);
+  if (!ws.length) return false;
+  const r = await env.DB.prepare(`SELECT k, v FROM ai WHERE k >= ? AND k < ? AND v LIKE '%"q":"%' AND v NOT LIKE '%"qc":"%' AND v NOT LIKE '%"rd":1%' LIMIT 300`).bind(LIT_P, `${CACHE_VER}|lt2}`).all();
+  const all = [];
+  for (const row of r.results || []) {
+    try { const x = JSON.parse(row.v); if (!x.q || x.qc || x.rd || !x.lit) continue; const [b, c, v] = row.k.split('|').pop().split('.').map(Number); all.push({ k: row.k, b, c, v, x }); } catch { /* */ }
+  }
+  if (!all.length) return false;
+  all.sort((p, q) => p.b - q.b || p.c - q.c || p.v - q.v);
+  const { b, c } = all[0];
+  const part = all.filter(p => p.b === b && p.c === c).slice(0, 20);
+  const d = await litChapData(env, b, c);
+  if (!d) return false;
+  await metaSet(env, `ldq|${day}`, String(used + 1));   // 실패해도 셈
+  const vs = part.map(p => p.v);
+  const by = new Set(part.map(p => p.x.m));
+  const good = [...ws.filter(m => !by.has(m)), ...ws.filter(m => by.has(m))];   // 쓴 모델과 다른 모델을 먼저
+  let w;
+  try { w = await litLLM(env, LIT_C_PROMPT, `${litInput(d, c, vs)}\n\n검사할 것:\n${part.map(p => `[${p.v}L] ${p.x.lit}`).join('\n')}`, { max_tokens: 16000, effort: 'medium', models: good, stream: true, haltOn: /gemini 524|timed? ?out|aborted/i }); }
+  catch (e) { st.log.push('의문 다시 검사 실패: ' + String(e?.message || e).slice(0, 60)); return true; }
+  if (LIT_W_MODELS.includes(w.model)) await lwAdd(env, w.model);
+  const bad = new Map();
+  for (const x of Array.isArray(w?.out?.bad) ? w.out.bad : []) { const id = String(x?.id || '').trim().toUpperCase(); if (id) bad.set(id, clip(x?.why, 200)); }
+  let redo = []; try { redo = JSON.parse((await metaGet(env, 'lredo')) || '[]'); } catch { /* */ }
+  let nb = 0;
+  await env.DB.batch(part.map(p => {
+    const why = bad.get(`${p.v}L`);
+    const x = { ...p.x, qc: w.model };
+    if (why) { x.qbad = why; nb++; if (!redo.some(o => o.b === b && o.c === c && o.v === p.v)) redo.push({ b, c, v: p.v, why: `앞의 직역 "${clip(p.x.lit, 200)}" 의 문제: ${why}` }); }
+    return env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(p.k, JSON.stringify(x), Date.now());
+  }));
+  await metaSet(env, 'lredo', JSON.stringify(redo.slice(-400)));
+  st.log.push(`의문 다시 검사 ${KO_NAME[b]} ${c}장 ${vs.length}절 (${w.model.replace('gemini-', '')}) → 맞음 ${vs.length - nb} · 다시 씀 ${nb}`);
+  return true;
+}
+/** v2.0.5 다시 쓰기 줄(lredo)의 맨 앞 장 → 직역 일거리 (한 번에 14절까지) */
+async function litRedoPick(env) {
+  let redo = []; try { redo = JSON.parse((await metaGet(env, 'lredo')) || '[]'); } catch { /* */ }
+  if (!redo.length) return null;
+  const { b, c } = redo[0];
+  const take = redo.filter(o => o.b === b && o.c === c).slice(0, 14);
+  await metaSet(env, 'lredo', JSON.stringify(redo.filter(o => !take.includes(o))));
+  const why = {}; for (const o of take) why[o.v] = o.why;
+  return { b, c, miss: take.map(o => o.v).sort((x, y) => x - y), why, tries: {}, redo: 1 };
 }
 async function litPick(env) {
   // 누군가 펴 본 장(아직 없는 것) 먼저 → 아니면 마태복음부터 차례로
@@ -2697,24 +2796,53 @@ async function runLit(env) {
   CRONL = st; LITC = { n: 0 };
   try {
     if (await litMapStep(env, st)) return;   // v1.3.17 ① 이미 만든 직역에 연결 먼저 (한 번에 한 가지만)
+    if (await litDoubtStep(env, st)) return;   // v2.0.5 "의문" 절을 좋은 모델이 다시 검사 (하루 몇 번만)
     let job = null;
     try { job = JSON.parse((await metaGet(env, 'ljob')) || 'null'); } catch { /* */ }
-    if (!job || !job.miss?.length) job = await litPick(env);
-    if (!job) { st.log.push('신약 다 만듦'); return; }
+    if (!job || !job.miss?.length) job = (await litRedoPick(env)) || (await litPick(env));
+    if (!job) {
+      st.log.push('신약 다 만듦');
+      if ((await metaGet(env, 'ldone')) !== '1') {   // v2.0.5 직역이 다 끝나면 미뤄 둔 AI 연결을 다시 줄 세움
+        let later = []; try { later = JSON.parse((await metaGet(env, 'lmql')) || '[]'); } catch { /* */ }
+        const q = await litMapQueue(env);
+        for (const k of later) if (!q.includes(k)) q.push(k);
+        await metaSet(env, 'lmq', JSON.stringify(q)); await metaSet(env, 'lmql', '[]'); await metaSet(env, 'ldone', '1');
+      }
+      return;
+    }
     const d = await litChapData(env, job.b, job.c);
     if (!d) { await metaSet(env, 'ljob', ''); return; }
-    const n = await litN(env);
-    const vs = litTake(job.miss, n);
+    if (gemOut(LIT_MODELS[0]) && !LIT_HARD.has(`${job.b}.${job.c}`)) { st.log.push('검사 모델이 오늘 한도 → 쓰지 않고 내일 (좋은 모델 몫을 버리지 않게)'); return; }
+    const ws0 = await litWriters(env);
+    const n = Math.min(await litN(env), ws0.length ? await litWN(env, ws0[0]) : 14);
+    let vs = litTake(job.miss, n);
     job.why = job.why || {}; job.tries = job.tries || {};
     let one;
     try { one = await litOnce(env, d, job.b, job.c, vs, job.why); }
     catch (e) {
       // 한 번에 너무 길어 끊기면(524 · 시간 초과) 다음부터 절 수를 줄임
       const t = JSON.stringify(e?.tries || []) + String(e?.message || '');
-      if (/ 524|timeout|aborted|timed out/i.test(t) && vs.length > 8) { const m = Math.max(8, Math.floor(vs.length * 0.6)); await metaSet(env, 'ln', String(m)); await metaSet(env, 'lerr', JSON.stringify({ t: new Date().toISOString(), n: vs.length, e: t.slice(0, 400) })); st.log.push(`끊김 → 한 번에 ${m}절로 줄임`); }   // v2.0.1 왜 줄였는지 남김 (상태에서 봄)
+      if (/ 524|timeout|aborted|timed out|MAX_TOKENS/i.test(t)) { await metaSet(env, 'lerr', JSON.stringify({ t: new Date().toISOString(), n: vs.length, e: t.slice(0, 400) })); st.log.push('끊김 → 다음 차례에 다시 (두 번 끊긴 모델은 오늘 14절씩)'); }
       throw e;
     }
+    vs = one.vs;   // v2.0.5 실제로 쓴 절 (다음 모델이 더 적게 맡았을 수 있음)
     const rows = [];
+    if (job.redo) {   // v2.0.5 좋은 모델이 틀렸다고 한 "의문" 절 다시 쓰기 → 되면 새 직역(옛 직역은 old 에 남김) · 안 되면 옛 직역 그대로 두고 표시만
+      const ks = vs.map(v => litKey(job.b, job.c, v));
+      const r0 = await env.DB.prepare(`SELECT k, v FROM ai WHERE k IN (${ks.map(() => '?').join(',')})`).bind(...ks).all();
+      const old = new Map(); for (const row of r0.results || []) { try { old.set(Number(row.k.split('.').pop()), JSON.parse(row.v)); } catch { /* */ } }
+      for (const v of vs) {
+        const o = old.get(v);
+        if (one.ok[v]) rows.push([v, { ...one.ok[v], rd: 1, old: o?.lit || '', qbad: o?.qbad || '', qc: o?.qc || '' }]);
+        else if (o) rows.push([v, { ...o, rd: 1, qfail: clip(one.bad.get(v), 200) }]);
+      }
+      if (rows.length) { await env.DB.batch(rows.map(([v, x]) => env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(litKey(job.b, job.c, v), JSON.stringify(x), Date.now()))); await litMapAdd(env, job.b, job.c); }
+      st.made = vs.filter(v => one.ok[v]).length;
+      job.miss = job.miss.filter(v => !vs.includes(v));
+      st.log.push(`의문 다시 씀 ${KO_NAME[job.b]} ${job.c}:${vs.join(',')} (${one.model.replace('gemini-', '')}) → 새 직역 ${st.made}/${vs.length}절`);
+      await metaSet(env, 'ljob', job.miss.length ? JSON.stringify(job) : '');
+      return;
+    }
     for (const v of vs) {
       if (one.ok[v]) { rows.push([v, one.ok[v]]); delete job.why[v]; delete job.tries[v]; continue; }
       if ((d.v[v - 1] || []).every(w => w[3] === 'x')) { rows.push([v, { lit: '', notes: [] }]); continue; }   // 통째로 † 인 절
@@ -2800,7 +2928,8 @@ export default {
         const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');
         if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
-        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, doubt: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, blank: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"bad\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
+        const L_REDO = await metaGet(env, 'lredo'), L_LATER = await metaGet(env, 'lmql');
+        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, redo: (() => { try { return JSON.parse(L_REDO || '[]').length; } catch { return 0; } })(), later: (() => { try { return JSON.parse(L_LATER || '[]').length; } catch { return 0; } })(), doubt: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%' AND v NOT LIKE '%\"qc\":\"%' AND v NOT LIKE '%\"rd\":1%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, blank: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"bad\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
         if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
         pre.pause = (await metaGet(env, 'ppause')) ?? JSON.stringify(PPAUSE_DEFAULT) + ' (마태복음 7장까지 만들면 쉼)';
         pre.defko = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= 'dk|' AND k < 'dk}'").first())?.n) || 0;
