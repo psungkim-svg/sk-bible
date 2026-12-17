@@ -91,6 +91,10 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.0.1', [
+    '서버: 해설 미리 만들기 하루 한도 650 → 800 (한 번에 쓰는 양과 검사는 그대로)',
+    '서버: 직역이 끊겨 한 번에 쓰는 절 수를 줄였을 때 그 까닭을 남김',
+  ]],
   ['2.0.0', [
     '📜 원문 직역을 새 규칙으로 신약 전체를 처음부터 다시 만듦 — 좋은 AI(gemini 3.6 Flash · 3.8 Flash · 3 Flash · 4 Hydrogen)가 차례로 쓰고, 어려운 장은 다른 좋은 AI가 한 번 더 검사',
     '직역 문체는 한다체로 통일 (편지도) · 하나님께 드리는 말만 "당신 · ~해 주십시오"',

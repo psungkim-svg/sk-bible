@@ -1840,7 +1840,7 @@ async function runCron(env) {
    - 무료 CPU(10ms)를 넘지 않게 여러 번에 나눔: ① 주석 받기(한 번에 2개) → ② 절마다 모으기 → ③ 4절씩 쓰고 한꺼번에 검사
    - 하루(미국 태평양 시간) Gemini 요청 PRE_GEM_MAX 번까지만 (사람들이 그 자리에서 쓸 몫 남김)
    ================================================================ */
-const PRE_GEM_MAX = 650;   // v2.0.0: 직역과 함께 돌림 (사용자 결정) → 가벼운 모델 두 개 합쳐 약 1,000번 중 650 · 나머지는 직역 검사 · 연결 · 폰에서 바로 만드는 몫
+const PRE_GEM_MAX = 800;   // v2.0.1: 650 → 800 (사용자 승인 · 한 번에 쓰는 양과 검사는 그대로라 질은 같음) · v2.0.0: 직역과 함께 돌림 (사용자 결정) → 가벼운 모델 두 개 합쳐 약 1,000번 중 650 · 나머지는 직역 검사 · 연결 · 폰에서 바로 만드는 몫
 const PRE_CHECK = 4;   // 검사는 4절씩 묶어서
 const PRE_WALL = 42000;
 const PRE_ORDER = [...Array.from({ length: 27 }, (_, i) => 39 + i), ...Array.from({ length: 39 }, (_, i) => i)]
@@ -2625,7 +2625,7 @@ async function runLit(env) {
     catch (e) {
       // 한 번에 너무 길어 끊기면(524 · 시간 초과) 다음부터 절 수를 줄임
       const t = JSON.stringify(e?.tries || []) + String(e?.message || '');
-      if (/ 524|timeout|aborted|timed out/i.test(t) && vs.length > 8) { const m = Math.max(8, Math.floor(vs.length * 0.6)); await metaSet(env, 'ln', String(m)); st.log.push(`끊김 → 한 번에 ${m}절로 줄임`); }
+      if (/ 524|timeout|aborted|timed out/i.test(t) && vs.length > 8) { const m = Math.max(8, Math.floor(vs.length * 0.6)); await metaSet(env, 'ln', String(m)); await metaSet(env, 'lerr', JSON.stringify({ t: new Date().toISOString(), n: vs.length, e: t.slice(0, 400) })); st.log.push(`끊김 → 한 번에 ${m}절로 줄임`); }   // v2.0.1 왜 줄였는지 남김 (상태에서 봄)
       throw e;
     }
     const rows = [];
@@ -2714,7 +2714,7 @@ export default {
         const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');
         if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
-        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
+        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
         if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
         pre.pause = (await metaGet(env, 'ppause')) ?? JSON.stringify(PPAUSE_DEFAULT) + ' (마태복음 7장까지 만들면 쉼)';
         pre.defko = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= 'dk|' AND k < 'dk}'").first())?.n) || 0;
