@@ -1840,7 +1840,7 @@ async function runCron(env) {
    - 무료 CPU(10ms)를 넘지 않게 여러 번에 나눔: ① 주석 받기(한 번에 2개) → ② 절마다 모으기 → ③ 4절씩 쓰고 한꺼번에 검사
    - 하루(미국 태평양 시간) Gemini 요청 PRE_GEM_MAX 번까지만 (사람들이 그 자리에서 쓸 몫 남김)
    ================================================================ */
-const PRE_GEM_MAX = 800;   // v2.0.1: 650 → 800 (사용자 승인 · 한 번에 쓰는 양과 검사는 그대로라 질은 같음) · v2.0.0: 직역과 함께 돌림 (사용자 결정) → 가벼운 모델 두 개 합쳐 약 1,000번 중 650 · 나머지는 직역 검사 · 연결 · 폰에서 바로 만드는 몫
+const PRE_GEM_MAX = 750;   // v2.0.2: 800 → 750 (사용자 결정 · 직역 검사를 두 번 하므로 가벼운 모델 하루 몫 1,000번이 모자라지 않게) · v2.0.1: 650 → 800 · v2.0.0: 직역과 함께 돌림 (사용자 결정) → 가벼운 모델 두 개 합쳐 약 1,000번 중 650 · 나머지는 직역 검사 · 연결 · 폰에서 바로 만드는 몫
 const PRE_CHECK = 4;   // 검사는 4절씩 묶어서
 const PRE_WALL = 42000;
 const PRE_ORDER = [...Array.from({ length: 27 }, (_, i) => 39 + i), ...Array.from({ length: 39 }, (_, i) => i)]
@@ -2327,6 +2327,12 @@ const LIT_C_PROMPT = `너는 신약 헬라어 번역의 검사자다. 자료에�
 직역(L): 헬라어 낱말을 빠뜨림 · 원문에 없는 뜻을 더함 ([ ] 안은 괜찮음) · 시제/법/태/인칭/수/주어를 틀리게 옮김 · 낱말 뜻을 잘못 옮김 (원어 뜻과 다른 한국어 낱말로 바꾸거나, 교회에서 굳어진 말로 바꿔 원어 뜻이 달라진 것 포함) · † 낱말을 넣음 · 뜻이 통하지 않는 문장 · 헬라어 낱말 순서대로 늘어놓기만 해서 자연스러운 한국어 문장이 아닌 것 (예: "놓아주십시오 우리에게 빚들을 우리의", "너희가 이다 그 소금 땅의") · 하나님이나 예수를 부르며 하는 말(기도 등)에서 "너"라고 부르거나 그분께 "~하라"로 명령한 것 ("당신" · "~해 주십시오" 여야 함) · 하나님이나 예수께 드리는 말이 아닌데 "~습니다/~입니다/~합니다"체로 쓴 것 (한다체여야 함 · 편지도 마찬가지).
 설명(N): 주어진 문법·사전 설명에 없는 내용(역사·신학·해석, "신적 수동태" 같은 해석 용어)을 말함 · 문법을 틀리게 설명 · 흔한 시제·법을 그냥 설명하거나 "단번에/계속해서/결코"처럼 시제 뜻을 부풀림 · 한국어 번역 이야기 · 막연함 · 적용/교훈 · 설명할 가치가 없는 당연한 말.
 자연스러운 한국어 어순으로 바꾼 것, 조사, 자연스러운 풀어 쓰기 같은 사소한 차이는 문제 삼지 않는다.
+틀렸다고 하기 전에 꼭 확인한다 (v2.0.2):
+- "원문에 없다"고 하기 전에 그 말이 위 헬라어 낱말 목록에 있는지 하나씩 찾아본다. 목록에 있는 낱말(분사 · 접속사 포함)을 옮긴 말이면 원문에 없는 것이 아니다.
+- 이 직역의 정해진 방식은 문제가 아니다: γάρ → "왜냐하면 … 때문이다" · 분사 → "~하고 / ~한 후 / ~하면서" · 신적 존재에 대한 높임말("~께서 · ~시") · 이름의 괄호 "예수스(예수)".
+- 사전 설명에 있는 뜻 가운데 문맥에 맞는 것으로 옮겼으면 문제 삼지 않는다. 뜻이 실제로 달라지거나, 빠지거나, 원문에 없는 뜻이 더해진 것만 고른다.
+- † 표시 낱말은 우리가 따르는 원문에는 없고 후대 사본에만 있는 낱말이다. 직역에 없어야 맞으므로 "빠뜨렸다"고 하지 않는다. † 낱말을 넣었다고 할 때는 그 † 낱말의 뜻이 직역에 실제로 들어 있을 때만이다 (다른 낱말을 옮긴 말을 † 낱말로 착각하지 않는다).
+- 확실히 틀린 것만 고르고, why 에는 어느 헬라어 낱말이 어떻게 틀렸는지 적는다.
 출력: JSON 하나만. {"bad":[{"id":"22L","why":"무엇이 틀렸는지 짧게"}]} · 문제없으면 {"bad":[]}`;
 const LIT_BAN = /(야 합니다|야 하겠|합시다|바랍니다|기도하|기도합|아멘|우리도 |본받|교훈|우리 삶|오늘날 우리|오늘 우리|깊은 의미|중요한 의미|큰 의미|놀라운 은혜|중요한 진리)/;
 // 흔한 시제 설명 · 과장 · 해석 용어 · 번역 이야기는 원문 설명에서 뺌
@@ -2397,11 +2403,23 @@ async function litCheck(env, d, c, res, hard = false, writer = '') {
   if (!vs.length) return { bad: new Map(), model: '' };
   const items = vs.flatMap(v => [res[v].lit ? `[${v}L] ${res[v].lit}` : '', ...res[v].notes.map((t, i) => `[${v}N${i + 1}] (${t.w}) ${t.t}`)]).filter(Boolean);
   const good = hard ? (await litWriters(env)).filter(m => m !== writer) : [];
-  const r = await litLLM(env, LIT_C_PROMPT, `${litInput(d, c, vs)}\n\n검사할 것:\n${items.join('\n')}`, good.length ? { max_tokens: 16000, effort: 'medium', models: [...good, ...LIT_MODELS], stream: true } : { max_tokens: 12000, effort: 'low', models: LIT_MODELS });
-  if (LIT_W_MODELS.includes(r.model)) await lwAdd(env, r.model);
-  const bad = new Map();
-  for (const x of Array.isArray(r.out?.bad) ? r.out.bad : []) { const id = String(x?.id || '').trim().toUpperCase(); if (id) bad.set(id, clip(x?.why, 200)); }
-  return { bad, model: r.model };
+  const input = `${litInput(d, c, vs)}\n\n검사할 것:\n${items.join('\n')}`;
+  const badOf = r => { const m = new Map(); for (const x of Array.isArray(r?.out?.bad) ? r.out.bad : []) { const id = String(x?.id || '').trim().toUpperCase(); if (id) m.set(id, clip(x?.why, 200)); } return m; };
+  if (good.length) {   // 어려운 장: 다른 좋은 모델이 한 번 (믿을 만함)
+    const r = await litLLM(env, LIT_C_PROMPT, input, { max_tokens: 16000, effort: 'medium', models: [...good, ...LIT_MODELS], stream: true });
+    if (LIT_W_MODELS.includes(r.model)) await lwAdd(env, r.model);
+    if (LIT_W_MODELS.includes(r.model)) return { bad: badOf(r), model: r.model, n: 1 };
+  }
+  // v2.0.2 가벼운 모델은 같은 직역을 두고 답이 흔들림 (맞는 직역을 틀렸다고 함) → 따로 두 번 검사해서 두 번 다 틀렸다고 한 절만 고침
+  const opt = { max_tokens: 12000, effort: 'medium', models: LIT_MODELS };
+  const rs = await Promise.allSettled([litLLM(env, LIT_C_PROMPT, input, opt), litLLM(env, LIT_C_PROMPT, input, opt)]);
+  const ok = rs.filter(x => x.status === 'fulfilled').map(x => x.value);
+  if (!ok.length) throw rs[0].reason;
+  if (ok.length === 1) return { bad: badOf(ok[0]), model: ok[0].model, n: 1 };   // 하나가 실패하면 남은 하나를 따름 (더 엄격한 쪽)
+  const a = badOf(ok[0]), b = badOf(ok[1]), bad = new Map();
+  for (const [id, why] of a) if (b.has(id)) bad.set(id, clip(why, 200));
+  const one = new Map([...a, ...b].filter(([id]) => !bad.has(id)));   // 한 번만 틀렸다고 한 것 → 직역은 쓰되 "의문"으로 남겨 나중에 좋은 모델이 다시 봄
+  return { bad, one, model: ok[0].model, n: 2 };
 }
 /** v2.0.0 한 번 쓰고 검사 → { ok: {절: {lit, notes, m}}, bad: Map(절 → 이유) } · why = {절: 지난번 문제} */
 async function litOnce(env, d, b, c, vs, why = {}) {
@@ -2415,7 +2433,7 @@ async function litOnce(env, d, b, c, vs, why = {}) {
     if (!r) { if (!(d.v[v - 1] || []).every(x => x[3] === 'x')) bad.set(v, '지난번에 이 절을 빠뜨림'); continue; }
     if (r.gate) { bad.set(v, `앞의 직역의 문제: ${r.gate}`); continue; }
     if (ck.bad.has(`${v}L`)) { bad.set(v, `앞의 직역 "${clip(r.lit, 200)}" 의 문제: ${ck.bad.get(`${v}L`)}`); continue; }
-    ok[v] = { lit: r.lit, notes: [], m: w.model };
+    ok[v] = { lit: r.lit, notes: [], m: w.model, ...(ck.one?.has(`${v}L`) ? { q: ck.one.get(`${v}L`) } : {}) };   // v2.0.2 q = 검사 한 번만 걸린 이유 (의문 · 나중에 다시 봄)
   }
   return { ok, bad, model: w.model };
 }
@@ -2511,13 +2529,60 @@ function litMapCheck(ws, lit, m) {
       if (covered.has(j)) return false;
       const a = hgSet(ws[j][1]);
       const n = [...a].filter(ch => b.has(ch)).length;
-      return a.size > 0 && n >= Math.min(2, a.size);
+      return a.size >= 2 && n >= 2;   // v2.0.2 한 글자만 겹치는 것(것 · 자 · 아)으로는 잇지 않음 ("못할 것이다" ≠ ὅτι)
     });
     if (cand.length === 1) { out[i] = cand; covered.add(cand[0]); }
   }
   const cover = content.length ? content.filter(j => covered.has(j)).length / content.length : 1;
   if (content.length >= 3 && cover < 0.5) return null;
   return out;
+}
+/** v2.0.2 AI 없이 기계로 먼저 연결: 이름은 이름끼리, 낱말 뜻과 글자가 겹치는 것끼리
+   - 한 어절이 뜻이 겹치는 낱말 무리 하나와만 분명히 맞을 때만 (애매하면 비워 둠)
+   - 같은 뜻의 낱말이 여러 번 나오면(낳다 ×3) 어절 수와 낱말 수가 같을 때만 차례대로 짝지음
+   → 1부터 세는 번호 배열 (AI 답과 같은 꼴) · 뒤에서 litMapCheck 로 다시 검사 */
+function litAutoMap(ws, lit) {
+  const toks = litToks(lit);
+  const ko = j => String(ws[j][1] || '');
+  const content = ws.map((_, j) => j).filter(j => ws[j][3] !== 'x' && ko(j) !== '관사' && /[가-힣]/.test(ko(j)));
+  const stem = g => g.replace(/\([^)]*\)/g, '').replace(/[^가-힣]/g, '').replace(/다$/, '');
+  const best = toks.map(t => {
+    if (t.startsWith('[')) return null;   // [ ] 덧붙인 말
+    const b = hgSet(t), bare = t.replace(/^[^가-힣]+/, '');
+    let top = 0, keys = new Set();
+    for (const j of content) {
+      const g = ko(j);
+      const nm = g.includes('(') ? g.slice(0, g.indexOf('(')).replace(/[^가-힣]/g, '') : '';
+      let sc = 0;
+      if (nm.length >= 2 && bare.startsWith(nm)) sc = 100;
+      else {
+        const a = hgSet(g);
+        if (!a.size) continue;
+        const n = [...a].filter(ch => b.has(ch)).length;
+        if (n < Math.min(2, a.size)) continue;
+        if (a.size === 1 && (!bare.startsWith(stem(g) || '\u0000') || b.size > 2)) continue;   // 한 글자 뜻(그의 · 낳다 · 오다)은 어절이 그 말로 시작하고 짧을 때만 ("그들이" ≠ "그의" · "오히려" ≠ "오다")
+        sc = n * 10 + (stem(g) && t.includes(stem(g)) ? 5 : 0);
+      }
+      if (sc > top) { top = sc; keys = new Set([g]); } else if (sc === top) keys.add(g);
+    }
+    return top > 0 && keys.size === 1 ? [...keys][0] : null;
+  });
+  const out = toks.map(() => []);
+  const groups = new Map();
+  best.forEach((g, i) => { if (g) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); } });
+  for (const [g, ti] of groups) {
+    const wj = content.filter(j => ko(j) === g);
+    if (wj.length !== ti.length) continue;
+    ti.forEach((i, x) => { out[i] = [wj[x] + 1]; });
+  }
+  return out;
+}
+/** 연결이 뜻 있는 낱말(접속사 · 불변화사 빼고)을 얼마나 덮는지 */
+function litMapCover(ws, m) {
+  const want = ws.map((_, j) => j).filter(j => ws[j][3] !== 'x' && ws[j][1] !== '관사' && /[가-힣]/.test(ws[j][1] || '') && !/^(접속사|불변화사|감탄사)/.test(ws[j][2] || ''));
+  if (!want.length) return 1;
+  const got = new Set((m || []).flat());
+  return want.filter(j => got.has(j)).length / want.length;
 }
 async function litMapQueue(env) {
   const raw = await metaGet(env, 'lmq');
@@ -2548,19 +2613,30 @@ async function litMapStep(env, st) {
     }
     if (!items.length) { q.shift(); await metaSet(env, 'lmq', JSON.stringify(q)); return false; }
     items.sort((a, z) => a.v - z.v);
-    const part = items.slice(0, LIT_M_N);
+    // v2.0.2 기계 연결을 먼저 · 뜻 있는 낱말을 거의 다(85%) 덮고 검사도 통과하면 AI를 부르지 않음
+    const auto = new Map();
+    for (const it of items) { const m = litMapCheck(d.v[it.v - 1] || [], it.x.lit, litAutoMap(d.v[it.v - 1] || [], it.x.lit)); if (m) auto.set(it.v, m); }
+    const done = items.filter(it => auto.has(it.v) && litMapCover(d.v[it.v - 1] || [], auto.get(it.v)) >= 0.85);
+    const part = done.length ? done.slice(0, 60) : items.slice(0, LIT_M_N);
     let w = null;
-    try { w = await litLLM(env, LIT_M_PROMPT, litMapInput(d, c, part), { max_tokens: 16000, effort: 'medium', models: LIT_MODELS }); }
-    catch (e) { st.log.push('연결 실패: ' + String(e?.message || e).slice(0, 60)); }   // 답이 잘리거나 읽지 못해도 아래에서 시도 횟수를 올림 (같은 절만 붙잡지 않게)
+    if (!done.length) {
+      try { w = await litLLM(env, LIT_M_PROMPT, litMapInput(d, c, part), { max_tokens: 16000, effort: 'medium', models: LIT_MODELS }); }
+      catch (e) { st.log.push('연결 실패: ' + String(e?.message || e).slice(0, 60)); }   // 답이 잘리거나 읽지 못해도 아래에서 시도 횟수를 올림 (같은 절만 붙잡지 않게)
+    }
     const got = new Map((Array.isArray(w?.out?.v) ? w.out.v : []).map(o => [Number(o?.n), o?.m]));
-    let ok = 0;
+    let ok = 0, byM = 0;
     const rows = part.map(({ v, x, k }) => {
-      const m = litMapCheck(d.v[v - 1] || [], x.lit, got.get(v));
+      const ws = d.v[v - 1] || [];
+      let m = done.length ? auto.get(v) : litMapCheck(ws, x.lit, got.get(v));
+      if (!done.length) {   // AI 연결과 기계 연결 가운데 더 많이 덮는 쪽 (둘 다 검사를 통과한 것만)
+        const am = auto.get(v);
+        if (am && (!m || litMapCover(ws, am) > litMapCover(ws, m))) { m = am; byM++; }
+      } else byM++;
       if (m) { x.wm = m; delete x.wa; ok++; } else x.wa = (Number(x.wa) || 0) + 1;
       return env.DB.prepare('INSERT OR REPLACE INTO ai (k, v, t) VALUES (?, ?, ?)').bind(k, JSON.stringify(x), Date.now());
     });
     await env.DB.batch(rows);
-    st.log.push(`연결 ${KO_NAME[b]} ${c}:${part[0].v}-${part[part.length - 1].v} → ${ok}/${part.length}절`);
+    st.log.push(`연결 ${KO_NAME[b]} ${c}:${part[0].v}-${part[part.length - 1].v} → ${ok}/${part.length}절${done.length ? ' (기계)' : ` (AI · 기계 ${byM})`}`);
     st.made += ok;
     return true;
   }
@@ -2714,7 +2790,7 @@ export default {
         const j = JSON.parse((await metaGet(env, 'pjob')) || 'null');
         if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
-        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
+        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, doubt: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, blank: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"bad\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
         if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
         pre.pause = (await metaGet(env, 'ppause')) ?? JSON.stringify(PPAUSE_DEFAULT) + ' (마태복음 7장까지 만들면 쉼)';
         pre.defko = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= 'dk|' AND k < 'dk}'").first())?.n) || 0;

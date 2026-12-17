@@ -475,7 +475,7 @@ function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase
           )}
           {c.whys.length > 0 && (
             <div className="into-sec">
-              <div className="into-h">"왜?" 파고들기</div>
+              <div className="into-h">왜?</div>
               {c.whys.map((w, i) => (
                 <div key={i} className="into-why">
                   <div className="into-q">{w.q}</div>
