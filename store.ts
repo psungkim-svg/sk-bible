@@ -231,7 +231,7 @@ export function openTab(tab: Tab, record = true) {
 
 /** v2.1.3 해설에서 누른 구절을 새 탭에서 열기 (보던 탭과 열어 둔 해설은 그대로)
     처음에는 맨 끝에 탭을 하나 더 만들고(10개까지), 그다음부터는 그 탭을 다시 씀 · 탭이 10개면 맨 끝 탭 */
-export function openInNewTab(loc: { book: number; chapter: number; verse?: number }) {
+export function openInNewTab(loc: { book: number; chapter: number; verse?: number }): number {
   const n = state.settings.pageCount;
   let i = -1;
   try { i = Number(localStorage.getItem('sk-xtab') ?? -1); } catch { /* 무시 */ }
@@ -243,6 +243,7 @@ export function openInNewTab(loc: { book: number; chapter: number; verse?: numbe
   }
   goTo(i, loc, { record: !fresh });
   openTab(i);
+  return i;
 }
 
 /** 이전 화면으로. 돌아갈 곳이 없으면 false */

@@ -434,7 +434,8 @@ export default function Reader({ index, data, active }: Props) {
       </header>
 
       <div className="pager" ref={pagerRef}>
-        <div className={'scroll' + (cardV !== null ? ' with-sheet' : '')} ref={scrollRef} onScroll={onScroll}>
+        <div className={'scroll' + (cardV !== null ? ' with-sheet' : '')} ref={scrollRef} onScroll={onScroll}
+          onClickCapture={cardV !== null ? (e => { e.stopPropagation(); e.preventDefault(); setCardV(null); }) : undefined}>{/* v2.1.4 해설 카드가 열려 있을 때 성경 쪽 아무 데나 톡 치면 카드만 닫힘 */}
           <ChapterBody
             data={data} book={book} chapter={chapter} highlights={highlights} bookmarked={bookmarked}
             selected={shownSel} flashV={flashV}

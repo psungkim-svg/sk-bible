@@ -9,7 +9,7 @@ import {
 import { PtList } from './Pt';
 import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
-import { useBackClose } from './utils';
+import { toast, useBackClose } from './utils';
 import OrigBox from './OrigBox';
 import { hasGnt } from './gntData';
 import { Chev } from './ToolIcons';
@@ -572,7 +572,7 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
         {rows.map(r => (
           <div key={r.key} className="otq-row">
             <div className="otq-h">
-              <button className="ref-link" onClick={() => openInNewTab(r.go)}>{r.label}</button>
+              <button className="ref-link" onClick={() => { const i = openInNewTab(r.go); toast(`아래 ${i + 1}번째 탭에서 열었습니다 · 뒤로 가기 = 보던 해설`); }}>{r.label}</button>
               <span className={'otq-tag' + (r.kind ? ' see' : '')}>{r.kind ? '참고' : (nt ? '인용' : '인용됨')}</span>
               {r.from !== undefined && <span className="muted small">({r.from}절)</span>}
             </div>
