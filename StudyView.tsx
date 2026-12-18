@@ -13,6 +13,8 @@ import { useBackClose } from './utils';
 import OrigBox from './OrigBox';
 import { hasGnt } from './gntData';
 import { Chev } from './ToolIcons';
+import { BOOKS } from './books';
+import OTQ from './otq.json';
 
 type TabId = 'explain' | 'xref' | 'lex';
 interface Props {
@@ -385,7 +387,6 @@ function QaItem({ x }: { x: GQa }) {
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
    다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
-  void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
   const into = useAi<IntoAi>(NS.into, key, 400, (s, ph) => askInto(data, book, chapter, verses, s, ph));
   const card = into.val?.card;
@@ -395,6 +396,9 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
     <>
       {/* v2.1 📍 이 단락의 배경 — 맨 위 (단락 = 개역개정 소제목 범위 · 첫 절 기준) */}
       <ParaBg data={data} book={book} chapter={chapter} verse={verses[0]} />
+
+      {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
+      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} onGo={onGo} />
 
       {/* 📜 원문 해석 (신약) — 펼쳐 둠 · AI 없이 바로 · 인터넷 없이도 (v1.3.14) */}
       {hasGnt(book) && (
@@ -505,6 +509,76 @@ function IntoBox({ st }: { st: { val?: IntoAi; state: string; err: string; phase
         </MemoCtx.Provider>
       )}
     </div>
+  );
+}
+
+/* ---------- v2.1.2 📕 구약 인용 ----------
+   BSB(공개) 각주가 밝힌 구약 출처: 0 = 인용 · 1 = 참고(비슷한 말씀) · [구약 책, 장, 절, 끝 절, 종류]
+   구약 절에서는 거꾸로 "이 말씀을 인용한 신약" */
+type OtRef = [number, number, number, number, number];
+const OTQ_N = OTQ as unknown as Record<string, OtRef[]>;
+let OTQ_REV: Map<string, { b: number; c: number; v: number; kind: number }[]> | null = null;
+function otqRev() {
+  if (!OTQ_REV) {
+    OTQ_REV = new Map();
+    for (const [k, list] of Object.entries(OTQ_N)) {
+      const [b, c, v] = k.split('.').map(Number);
+      for (const [ob, oc, a, z, kind] of list) for (let x = a; x <= z; x++) {
+        const key = `${ob}.${oc}.${x}`;
+        const arr = OTQ_REV.get(key) || [];
+        if (!arr.some(y => y.b === b && y.c === c && y.v === v)) arr.push({ b, c, v, kind });
+        OTQ_REV.set(key, arr);
+      }
+    }
+  }
+  return OTQ_REV;
+}
+function OtQuotes({ data, book, chapter, verses, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; onGo: Go }) {
+  const nt = book >= 39;
+  type Row = { key: string; label: string; kind: number; text: string; go: { book: number; chapter: number; verse: number }; from?: number };
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  for (const v of verses) {
+    if (nt) {
+      for (const [ob, oc, a, z, kind] of OTQ_N[`${book}.${chapter}.${v}`] || []) {
+        const key = `${ob}.${oc}.${a}-${z}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const ch = data[ob]?.[oc - 1];
+        if (!ch) continue;
+        const end = Math.min(z, a + 2);
+        const text = Array.from({ length: end - a + 1 }, (_, i) => ch[a + i - 1]).filter(Boolean).join(' ') + (z > end ? ' …' : '');
+        rows.push({ key, label: `${BOOKS[ob].name} ${oc}:${a}${z > a ? '-' + z : ''}`, kind, text, go: { book: ob, chapter: oc, verse: a }, from: verses.length > 1 ? v : undefined });
+      }
+    } else {
+      for (const x of otqRev().get(`${book}.${chapter}.${v}`) || []) {
+        const key = `${x.b}.${x.c}.${x.v}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const text = data[x.b]?.[x.c - 1]?.[x.v - 1];
+        if (!text) continue;
+        rows.push({ key, label: `${BOOKS[x.b].name} ${x.c}:${x.v}`, kind: x.kind, text, go: { book: x.b, chapter: x.c, verse: x.v }, from: verses.length > 1 ? v : undefined });
+      }
+    }
+  }
+  if (!rows.length) return null;
+  rows.sort((p, q) => p.kind - q.kind);
+  return (
+    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 그 구절로' : '이 말씀을 가져온 신약 · 누르면 그 구절로'} open>
+      <div className="otq">
+        {rows.map(r => (
+          <div key={r.key} className="otq-row">
+            <div className="otq-h">
+              <button className="ref-link" onClick={() => onGo(r.go)}>{r.label}</button>
+              <span className={'otq-tag' + (r.kind ? ' see' : '')}>{r.kind ? '참고' : (nt ? '인용' : '인용됨')}</span>
+              {r.from !== undefined && <span className="muted small">({r.from}절)</span>}
+            </div>
+            <div className="otq-t">{r.text}</div>
+          </div>
+        ))}
+        <p className="desc small src-line">인용 = 신약이 그 구약 말씀을 가져와 씀 · 참고 = 비슷한 말씀 · 출처: BSB 각주 (공개)</p>
+      </div>
+    </Fold>
   );
 }
 

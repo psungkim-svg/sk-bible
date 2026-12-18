@@ -1107,3 +1107,11 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 /* v2.0.0 원문 직역은 참고 자료 → 성경 본문과 구별되게 조금 옅게 */
 .gnt-lit-t { color: color-mix(in srgb, currentColor 84%, transparent); }
 .gnt-lit-h { white-space: nowrap; }
+
+/* v2.1.2 📕 구약 인용 */
+.otq-row { padding: 6px 0 8px; border-bottom: 1px dashed var(--line); }
+.otq-row:last-of-type { border-bottom: none; }
+.otq-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }
+.otq-tag { font-size: calc(var(--desc) * .8); font-weight: 700; padding: 1px 7px; border-radius: 9px; background: var(--accent); color: #fff; }
+.otq-tag.see { background: var(--bg2); color: var(--muted); border: 1px solid var(--line); }
+.otq-t { line-height: var(--dlh, 1.6); word-break: keep-all; }
