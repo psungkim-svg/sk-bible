@@ -91,6 +91,9 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.11', [
+    '보안 점검: 앱을 만드는 도구(vite 6.4.6 · vite-plugin-pwa 1.3 등)를 고친 판으로 바꿈 → GitHub 보안 경고 0개 · 화면과 기능은 그대로',
+  ]],
   ['2.1.10', [
     '설정 → 좌우 여백: 0~20 (전에는 0~30) · 20보다 크게 해 두었으면 20으로',
   ]],
