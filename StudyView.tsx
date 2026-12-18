@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { BibleData } from './bible';
-import { goTo } from './store';
+import { goTo, openInNewTab } from './store';
+import { copyOther, copyVerses, rangeVs } from './copyv';
 import VersePop, { PopRef } from './VersePop';
 import { parseRef } from './bible';
 import {
@@ -64,13 +65,14 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
       {/* 해설 탭: 번역 비교는 아래 버튼 안에 접어 둠 · 관련 구절 · 낱말 탭은 개역개정만 짧게 */}
       {tab !== 'explain' && (
         <div className="orig-kor">
-          <TrRow name="개역개정" verses={v} texts={v.map(x => ch[x - 1])} />
+          <TrRow name="개역개정" verses={v} texts={v.map(x => ch[x - 1])} cp={{ data, book, chapter }} />
         </div>
       )}
       {/* 해설 · 관련 구절은 미리 만들어 두고, 낱말 탭은 처음 열 때 만듦 */}
       <div hidden={tab !== 'explain'}><ExplainTab data={data} book={book} chapter={chapter} verses={v} kor={v.map(x => ch[x - 1])}
         onGo={r => { onClose(); goTo(page, { book: r.book, chapter: r.chapter, verse: r.verse ?? 1 }); }} /></div>
-      <div hidden={tab !== 'xref'}><XrefTab data={data} book={book} chapter={chapter} verses={v} onOpen={x => { onClose(); goTo(page, { book: x.book, chapter: x.chapter, verse: x.verse }); }} /></div>
+      <div hidden={tab !== 'xref'}><XrefTab data={data} book={book} chapter={chapter} verses={v} openLabel="새 탭으로 가기 →"
+        onOpen={x => { void page; openInNewTab({ book: x.book, chapter: x.chapter, verse: x.verse }); }} /></div>
       <div hidden={tab !== 'lex'}>{seen.lex && <LexTab data={data} book={book} chapter={chapter} verses={v} />}</div>
     </div>
   );
@@ -106,10 +108,11 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
 const TR_OFF = '인터넷이 연결되면 새번역 · BSB가 함께 보입니다';
 
 /** 번역 한 줄: 이름표를 첫 줄 앞에 붙여서 자리를 줄임 */
-function TrRow({ name, note, verses, texts }: { name: string; note?: string; verses: number[]; texts: string[] | undefined }) {
+function TrRow({ name, note, verses, texts, cp }: { name: string; note?: string; verses: number[]; texts: string[] | undefined; cp?: { data?: BibleData; book: number; chapter: number } }) {
   const one = verses.length === 1;
   return (
     <div className="tr-row">
+      {cp && texts && texts.some(Boolean) && <button className="cp-btn" aria-label="복사" onClick={e => { e.stopPropagation(); if (cp.data) copyVerses(cp.data, cp.book, cp.chapter, verses); else copyOther(name, cp.book, cp.chapter, verses, texts); }}>📋</button>}
       <span className="tr-name" title={note}>{name}</span>
       {!texts
         ? <span className="muted"> 불러오는 중…</span>
@@ -137,7 +140,7 @@ function TrCompare({ book, chapter, verses }: { book: number; chapter: number; v
   return (
     <>
       {TRANSLATIONS.map(t => rows[t.id] === null ? null
-        : <TrRow key={t.id} name={t.name} note={t.note} verses={verses} texts={rows[t.id] || undefined} />)}
+        : <TrRow key={t.id} name={t.name} note={t.note} verses={verses} texts={rows[t.id] || undefined} cp={{ book, chapter }} />)}
       {err && <div className="muted tr-err">{err}</div>}
     </>
   );
@@ -438,7 +441,7 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
       {/* 📖 번역 비교 */}
       <Fold title="📖 번역 비교" note="개역개정 · 새번역 · BSB">
         <div className="orig-kor">
-          <TrRow name="개역개정" verses={verses} texts={kor} />
+          <TrRow name="개역개정" verses={verses} texts={kor} cp={{ data, book, chapter }} />
           <TrCompare book={book} chapter={chapter} verses={verses} />
         </div>
       </Fold>
@@ -593,6 +596,7 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
               <button className="ref-link" onClick={() => setPop(r.go)}>{r.label}</button>
               <span className={'otq-tag' + (r.kind ? ' see' : '')}>{r.kind ? '참고' : (nt ? '인용' : '인용됨')}</span>
               {r.from !== undefined && <span className="muted small">({r.from}절)</span>}
+              <button className="cp-btn" aria-label="복사" onClick={() => copyVerses(data, r.go.book, r.go.chapter, rangeVs(r.go.verse, r.go.endVerse))}>📋</button>
             </div>
             <div className="otq-t">{r.text}</div>
           </div>
@@ -740,6 +744,7 @@ function XrefTab({ data, book, chapter, verses, onOpen, openLabel }: { data: Bib
           <div className={'txt' + (open === i ? '' : ' clamp')}>{xrefText(data, x)}</div>
           {open === i && (
             <div className="acts">
+              <button onClick={e => { e.stopPropagation(); copyVerses(data, x.book, x.chapter, rangeVs(x.verse, x.endChapter === x.chapter ? x.endVerse : undefined), x.endChapter, x.endVerse); }}>📋 복사</button>
               <button onClick={e => { e.stopPropagation(); onOpen(x); }}>{openLabel || '이 말씀으로 가기 →'}</button>
             </div>
           )}

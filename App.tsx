@@ -7,11 +7,13 @@ import Reader from './ReaderPage';   // v1.3.5: 새 이름 (GitHub에 Reader.tsx
 import SearchView from './SearchView';
 import SettingsView from './SettingsView';
 import ReadingView from './ReadingView';
-import { navBack, openTab, Tab, undoXtab, useStore } from './store';
+import { closeXtab, navBack, openTab, Tab, useStore, xtabIndex } from './store';
 import { initBackHandling, registerToast, setRootBack, useWakeLock } from './utils';
 
 /* 아래 페이지 버튼 글씨: 한 화면에 5개가 항상 보이도록, 칸 너비에 맞춰 크기를 줄임 (최대 = 메뉴 글씨 크기) */
 let measureCtx: CanvasRenderingContext2D | null = null;
+/** v2.1.9 아래 탭이 이만큼까지는 한 화면에 다 보임 (새 탭이 생겨도 보던 탭이 밀려나지 않게) · 넘으면 옆으로 밀기 */
+const FIT = 7;
 function fitFont(text: string, maxPx: number, widthPx: number, bold: boolean) {
   if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
   if (!measureCtx) return maxPx;
@@ -43,7 +45,6 @@ export default function App() {
   const winW = useWindowWidth();
 
   useEffect(() => { loadBible().then(setData).catch(e => setError(String(e.message || e))); }, []);
-  useEffect(() => { undoXtab(); }, []);   // v2.1.5 새 탭 방식이 늘린 탭 되돌림 (한 번만)
 
   useEffect(() => {
     let t: number;
@@ -87,6 +88,7 @@ export default function App() {
   if (!data) return <div className="splash"><div className="spinner" /><div>성경을 불러오는 중…</div></div>;
 
   const pageIdx = Array.from({ length: settings.pageCount }, (_, i) => i);
+  const xt = xtabIndex(settings.pageCount);
 
   return (
     <div className="app">
@@ -99,12 +101,12 @@ export default function App() {
       </main>
 
       {/* 하단: 페이지마다 지금 읽는 곳(책 · 장 · 절)을 보여 줍니다 */}
-      <nav className={'bottom-nav' + (settings.pageCount > 5 ? ' many' : '')}>
+      <nav className={'bottom-nav' + (settings.pageCount > FIT ? ' many' : '')}>
         {pageIdx.map(i => {
           const p = pages[i];
           const name = BOOKS[p.book].name;
           const cv = `${p.chapter}${p.book === 18 ? '편' : '장'} ${p.verse}절`;
-          const cell = winW / Math.min(settings.pageCount, 5) - 10; // 칸 너비 - 여백
+          const cell = winW / Math.min(settings.pageCount, settings.pageCount > FIT ? 5 : FIT) - 10; // 칸 너비 - 여백
           const menu = settings.menuFontSize || 20;
           const fs = fitFont(name, menu, cell, true);
           const fsCv = fitFont(cv, menu, cell, tab === i);
@@ -112,6 +114,7 @@ export default function App() {
             <button key={i} className={'nav-btn pg' + (tab === i ? ' on' : '')} onClick={() => openTab(i as Tab)}>
               <span className="pg-book" style={{ fontSize: fs }}>{name}</span>
               <span className="pg-cv" style={{ fontSize: fsCv }}>{cv}</span>
+              {i === xt && <span className="pg-x" role="button" aria-label="새 탭 닫기" onClick={e => { e.stopPropagation(); closeXtab(); }}>✕</span>}
             </button>
           );
         })}

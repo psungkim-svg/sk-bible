@@ -242,18 +242,53 @@ export function undoXtab() {
   } catch { /* 무시 */ }
 }
 
+/* v2.1.9 관련 구절의 "새 탭으로 가기" (사용자 요청: 보던 화면은 그대로, 옆에 탭이 생겨서 그 구절이 뜸)
+   - 처음 누르면 아래 탭 맨 끝에 탭 하나가 생김 · 다음부터는 그 새 탭을 다시 씀 (탭이 끝없이 늘지 않게)
+   - 새 탭 안에서 또 누르면 그 옆에 하나 더 생김 · 맨 끝의 새 탭에는 ✕ (누르면 탭이 없어지고 처음 보던 탭으로)
+   - 아래 탭은 7개까지 한 화면에 다 보이게 (App.tsx FIT) → 보던 탭이 밀려나지 않음 */
+type XT = { i: number; from: number };
+const XT_KEY = 'sk-xtab2';
+function xtList(n = state.settings.pageCount): XT[] {
+  try { return (JSON.parse(localStorage.getItem(XT_KEY) || '[]') as XT[]).filter(x => x && x.i < n && x.i > 0); } catch { return []; }
+}
+function xtSave(l: XT[]) { try { localStorage.setItem(XT_KEY, JSON.stringify(l)); } catch { /* 무시 */ } }
+
+/** ✕ 를 보일 탭 (맨 끝 탭이 새 탭일 때만) · 없으면 -1 */
+export function xtabIndex(n: number): number {
+  return xtList(n).some(x => x.i === n - 1) ? n - 1 : -1;
+}
+
+export function closeXtab() {
+  const n = state.settings.pageCount;
+  const l = xtList(n);
+  const me = l.find(x => x.i === n - 1);
+  if (!me) return;
+  xtSave(l.filter(x => x !== me));
+  const back = state.tab === me.i ? (me.from < n - 1 ? me.from : 0) : state.tab;
+  setSettings({ pageCount: n - 1 });
+  if (back !== state.tab) openTab(back as Tab, false);
+}
+
 export function openInNewTab(loc: { book: number; chapter: number; verse?: number }): number {
   const n = state.settings.pageCount;
-  let i = -1;
-  try { i = Number(localStorage.getItem('sk-xtab') ?? -1); } catch { /* 무시 */ }
-  let fresh = false;
-  if (!(i >= 0 && i < n && i !== state.tab)) {
-    if (n < MAX_PAGES) { i = n; fresh = true; setSettings({ pageCount: n + 1 }); }
-    else i = state.tab === n - 1 ? n - 2 : n - 1;
-    try { localStorage.setItem('sk-xtab', String(i)); } catch { /* 무시 */ }
+  const l = xtList(n);
+  const cur = typeof state.tab === 'number' ? state.tab : state.lastPage;
+  const reuse = l.filter(x => x.i !== cur).pop();
+  let i: number;
+  if (reuse) {
+    i = reuse.i;
+    goTo(i, loc, { record: true });
+  } else if (n < MAX_PAGES) {
+    i = n;
+    xtSave([...l, { i, from: cur }]);
+    setSettings({ pageCount: n + 1 });
+    goTo(i, loc, { record: false });
+    updatePage(i, { history: [] });
+  } else {
+    i = cur === n - 1 ? n - 2 : n - 1;   // 탭이 10개로 꽉 차면 맨 끝 탭을 씀
+    goTo(i, loc, { record: true });
   }
-  goTo(i, loc, { record: !fresh });
-  openTab(i);
+  openTab(i as Tab);
   return i;
 }
 

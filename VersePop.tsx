@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { copyVerses } from './copyv';
 import { createPortal } from 'react-dom';
 import { BOOKS } from './books';
 import type { BibleData } from './bible';
@@ -17,6 +18,8 @@ export default function VersePop({ data, at, onClose }: { data: BibleData; at: P
   const ch = data[at.book]?.[at.chapter - 1] || [];
   const a = at.verse, z = Math.max(at.endVerse ?? a, a);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState<number[]>([]);   // v2.1.9 누른 절 (복사용)
+  const tog = (v: number) => setSel(s => (s.includes(v) ? s.filter(x => x !== v) : [...s, v].sort((p, q) => p - q)));
   useEffect(() => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-pv="${a}"]`);
     const b = bodyRef.current;
@@ -32,12 +35,17 @@ export default function VersePop({ data, at, onClose }: { data: BibleData; at: P
         </div>
         <div className="vpop-body" ref={bodyRef}>
           {ch.map((t, i) => (
-            <p key={i} data-pv={i + 1} className={'verse vpop-v' + (i + 1 >= a && i + 1 <= z ? ' hl-yellow' : '')}>
+            <p key={i} data-pv={i + 1} onClick={() => tog(i + 1)} className={'verse vpop-v' + (i + 1 >= a && i + 1 <= z ? ' hl-yellow' : '') + (sel.includes(i + 1) ? ' vpop-sel' : '')}>
               <span className="vnum">{i + 1}</span>{t}
             </p>
           ))}
         </div>
-        <div className="vpop-foot muted small">✕ · 뒤로 · 바깥 = 닫기</div>
+        {sel.length > 0
+          ? <div className="vpop-acts">
+              <button className="primary" onClick={() => { copyVerses(data, at.book, at.chapter, sel); setSel([]); }}>📋 복사 ({sel.length}절)</button>
+              <button onClick={() => setSel([])}>선택 해제</button>
+            </div>
+          : <div className="vpop-foot muted small">절을 누르면 복사 · ✕ · 뒤로 · 바깥 = 닫기</div>}
       </div>
     </div>,
     document.body,

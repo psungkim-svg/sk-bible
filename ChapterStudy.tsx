@@ -1,4 +1,5 @@
 import VersePop, { PopRef } from './VersePop';
+import { copyVerses, rangeVs } from './copyv';
 import { useEffect, useState } from 'react';
 import { BibleData } from './bible';
 import { BOOKS } from './books';
@@ -101,6 +102,7 @@ function ChapterLinks({ data, book, chapter, count }: { data: BibleData; book: n
         <div key={i} className="deep-link">
           <button className="ref-link" onClick={() => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })}>{xrefLabel(x)}</button>
           <span className="muted small"> ← {x.from}절</span>
+          <button className="cp-btn" aria-label="복사" onClick={() => copyVerses(data, x.book, x.chapter, rangeVs(x.verse, x.endChapter === x.chapter ? x.endVerse : undefined), x.endChapter, x.endVerse)}>📋</button>
           <div className="link-text">{xrefText(data, x)}</div>
         </div>
       ))}

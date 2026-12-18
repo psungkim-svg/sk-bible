@@ -1128,3 +1128,15 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .vpop-foot { padding: 6px 12px; border-top: 1px solid var(--line); text-align: center; }
 [data-theme="dark"] .vpop { background: #141d33; border-color: #33466e; }
 [data-theme="dark"] .vpop-h { background: #1d2b4a; border-color: #33466e; }
+
+/* v2.1.9 어디서나 복사 · 새 탭 ✕ */
+.cp-btn { min-width: 36px; height: 32px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 16px; line-height: 1; vertical-align: middle; }
+.otq-h .cp-btn { margin-left: auto; }
+.deep-link .cp-btn { margin-left: 6px; }
+.tr-row .cp-btn { float: right; margin: 0 0 4px 6px; }
+.vpop-v { cursor: pointer; border-radius: 6px; }
+.vpop-v.vpop-sel { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.vpop-acts { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.vpop-acts button { flex: 1; height: 44px; border-radius: 10px; font-size: var(--menu); font-weight: 700; background: var(--bg2); }
+.vpop-acts button.primary { flex: 2; background: var(--accent); color: #fff; }
+.nav-btn .pg-x { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; line-height: 22px; border-radius: 50%; font-size: 12px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); text-align: center; }
