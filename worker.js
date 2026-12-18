@@ -2428,6 +2428,7 @@ async function prePaused(env) {
   await metaSet(env, 'ppause', JSON.stringify(o));
   return true;
 }
+let LITON = null;   // v2.1.6 직역이 오늘 아직 좋은 모델을 쓰는 중인지 (5분 기억)
 async function runPre(env) {
   if (!env.GEMINI_KEY || !env.DB || !env.ASSETS) return;
   const st = { sub: 0, heavy: 0, made: 0, log: [], k: 1, ph: 1 };
@@ -2455,13 +2456,31 @@ async function runPre(env) {
     st.k = Math.min(4, Number(cfg.pk) || 1); st.ph = Math.min(3, Number(cfg.ph) || 1);   // 한 번에 쓸 절 수 · 받을 주석 수 (D1 cfg|into 로 조절)
     const lite = a => { const x = (a || []).filter(m => !LIT_W_MODELS.includes(m)); return x.length ? x : null; };   // v2.0.0 좋은 모델은 직역 몫 → 미리 만들기는 가벼운 모델만
     const ov = { ...cfg, models: lite(gem(cfg.models)) || INTO_CMODELS.filter(m => /^gemini-/.test(m)), cmodels: lite(gem(cfg.cmodels)) || INTO_CMODELS.filter(m => /^gemini-/.test(m)) };
+    /* v2.1.6 직역 먼저 (사용자 12/18: "빨리 진행되는 쪽으로 · 멈추지 말고")
+       12/18 직역 검사 모델(3.1-flash-lite)의 하루 몫을 미리 만들기가 먼저 다 써서, 좋은 모델 몫이 ~40번 남았는데 직역이 10시에 멈춤
+       → 직역을 쓰는 좋은 모델이 오늘 아직 남아 있으면, 미리 만들기는 검사 모델(LIT_MODELS)을 쓰지 않음
+       → 좋은 모델이 다 쉬면(또는 직역이 끝나면) 남은 검사 모델 몫은 다시 미리 만들기가 씀 · 검사 · 품질은 그대로 */
+    // (D1 읽기를 아끼려고 5분 동안 기억 · 매번 읽으면 한 번에 만드는 양이 줄 수 있음)
+    if (!LITON || Date.now() - LITON.t > 300000 || LITON.d !== pday()) {
+      const on = (await metaGet(env, 'ldone')) !== '1' && (await metaGet(env, 'loff')) !== '1' && (await litWriters(env)).length > 0;
+      LITON = { t: Date.now(), d: pday(), on };
+    }
+    const litOn = LITON.on && !gemOut(LIT_MODELS[0]);
+    if (litOn) {
+      const keep = a => { const x = a.filter(m => !LIT_MODELS.includes(m)); return x.length ? x : a; };
+      ov.models = keep(ov.models); ov.cmodels = keep(ov.cmodels);
+      st.log.push('검사 모델은 직역 몫');
+    }
     if ((await metaGet(env, 'qoff')) !== '1') {   // v2.1.1 📍 단락 배경 먼저 한 가지 (주석 받기 · 쓰기 · 검사 중 하나)
       try { await paraPre(env, st, ov); } catch (e) { st.log.push('단락 오류 ' + String(e?.message || e).slice(0, 80)); }
     }
     for (let i = 0; i < 20 && Date.now() - now < PRE_WALL && st.sub <= 34 && !st.stop; i++) {
       if (!(await preStep(env, st, ov))) break;
     }
-    if (ov.models.every(m => gemOut(m))) { await metaSet(env, 'pstop', pday()); st.log.push('Gemini 하루 한도 → 내일'); }
+    if (ov.models.every(m => gemOut(m))) {
+      if (litOn) st.log.push('가벼운 모델 한도 → 직역이 쉬면 검사 모델 남은 몫으로 이어서');   // v2.1.6 오늘을 닫지 않음
+      else { await metaSet(env, 'pstop', pday()); st.log.push('Gemini 하루 한도 → 내일'); }
+    }
   } catch (e) {
     st.log.push('오류: ' + String(e?.message || e).slice(0, 120));
   } finally {

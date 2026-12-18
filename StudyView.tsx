@@ -398,6 +398,11 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
   const debates = card ? realDebates(card.debates.map(d => ({ issue: d.issue, views: d.views.map(x => ({ who: x.who.map(shortWho).join(' · '), ko: x.ko, en: quotesOf([x], memo).map(q => q.quote).join(' ') })) }))) : [];
   return (
     <>
+      {/* v2.1.6 🔗 관련 구절 — 해설 맨 위 접힌 칸 (사용자 요청) · 누르면 창으로 (보던 해설 그대로) */}
+      <Fold title="🔗 관련 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
+        <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
+      </Fold>
+
       {/* v2.1 📍 이 단락의 배경 — 맨 위 (단락 = 개역개정 소제목 범위 · 첫 절 기준) */}
       <ParaBg data={data} book={book} chapter={chapter} verse={verses[0]} />
 
@@ -436,11 +441,6 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
           <TrRow name="개역개정" verses={verses} texts={kor} />
           <TrCompare book={book} chapter={chapter} verses={verses} />
         </div>
-      </Fold>
-
-      {/* v2.1.5 🔗 관련 구절 (사용자 선택: 해설 맨 아래 접힌 칸) · 누르면 창으로 (보던 해설 그대로) */}
-      <Fold title="🔗 관련 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
-        <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
     </>
   );
