@@ -10,7 +10,7 @@ import { copyText, toast, useBackClose } from './utils';
 import BookPicker from './BookPicker';
 import ToolIcons, { Chev, setAuto, useAuto } from './ToolIcons';
 import StudyView from './StudyView';
-import { BackgroundCard, BookIntro, ChapSummary, ChapterMore } from './ChapterTop';
+import { MapCard, BookIntro, ChapterMore } from './ChapterTop';
 import { WordBox } from './Words';
 import { getHeads, Head } from './headings';
 import { pingRead } from './paras';
@@ -50,16 +50,16 @@ export default function Reader({ index, data, active }: Props) {
   const unit = book === 18 ? '편' : '장';
   const topSlot = useMemo<ReactNode>(() => (
     <>
-      <ChapSummary book={book} chapter={chapter} active={active} />
+      {/* v2.1.3 사용자 요청: 📝 읽기 전 요약은 뺌 (모든 책) */}
       <ChapterMore book={book} chapter={chapter}>
         {() => (
           <>
             {settings.showTopic && (
               <div className="cm-sec">
                 <button className={'cr-btn' + (bgOpen ? ' open' : '')} onClick={() => setBgOpen(o => !o)}>
-                  <span className="cr-t">{chapter === 1 || data[book].length === 1 ? '📜 책 전체 배경 · 지도 · 인물' : `📍 ${chapter}${unit}의 배경 · 지도 · 인물`}</span><Chev open={bgOpen} />
+                  <span className="cr-t">🗺️ {chapter === 1 || data[book].length === 1 ? '책 전체 지도' : `${chapter}${unit} 지도`}</span><Chev open={bgOpen} />
                 </button>
-                {bgOpen && <BackgroundCard data={data} book={book} chapter={chapter} onVerse={v => goTo(index, { book, chapter, verse: v })} />}
+                {bgOpen && <MapCard data={data} book={book} chapter={chapter} onVerse={v => goTo(index, { book, chapter, verse: v })} />}
               </div>
             )}
             {showWords && <WordBox book={book} chapter={chapter} onVerse={v => goTo(index, { book, chapter, verse: v })} />}
@@ -114,7 +114,8 @@ export default function Reader({ index, data, active }: Props) {
   // 장이 바뀌면 선택 해제
   useEffect(() => { setSelected([]); setAnchor(null); setCardV(null); }, [book, chapter]);
   // 다른 페이지로 가면 선택 해제
-  useEffect(() => { if (!active) { setSelected([]); setCardV(null); } }, [active]);
+  // v2.1.3 다른 탭으로 가도 열어 둔 해설 카드는 그대로 (돌아오면 그대로 있음) · 고른 절만 풂
+  useEffect(() => { if (!active) setSelected([]); }, [active]);
 
   /* ---------- 읽던 위치 자동 저장 ---------- */
   const saveTimer = useRef<number>();
@@ -503,7 +504,7 @@ export default function Reader({ index, data, active }: Props) {
       {fsBadge && <div className="fs-badge">글자 크기 <b>{settings.fontSize}</b>pt</div>}
 
       {cardV !== null && (
-        <StudyView data={data} book={book} chapter={chapter} verses={[cardV]} page={index} onClose={closeCard}
+        <StudyView data={data} book={book} chapter={chapter} verses={[cardV]} page={index} active={active} onClose={closeCard}
           sheet={{
             actions: null,
             onPrev: cardV > 1 ? () => { setCardV(cardV - 1); } : undefined,
@@ -512,7 +513,7 @@ export default function Reader({ index, data, active }: Props) {
       )}
 
       {studyOpen && (
-        <StudyView data={data} book={book} chapter={chapter} verses={studyOpen} page={index} initialTab={studyTab}
+        <StudyView data={data} book={book} chapter={chapter} verses={studyOpen} page={index} active={active} initialTab={studyTab}
           onClose={() => setStudyOpen(null)} />
       )}
 

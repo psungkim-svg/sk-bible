@@ -30,6 +30,18 @@ function useBgPart(load: (sig: AbortSignal, force: boolean) => Promise<BgAi>, in
   return [p, () => setN(x => x + 1)] as const;
 }
 
+/** v2.1.3 사용자 요청: 장 전체 더 알아보기에서 '장의 배경'과 '이 장의 인물'은 뺌 → 지도만 (지명·단위는 WordBox 로 따로 그대로) */
+export function MapCard({ data, book, chapter, onVerse }: { data?: BibleData; book: number; chapter: number; onVerse?: (v: number) => void }) {
+  const total = data?.[book]?.length;
+  const first = chapter === 1 || total === 1;
+  return (
+    <div className="bg-card">
+      <GeoMapBox book={book} chapter={chapter} bookWide={first} bookName={BOOKS[book].name} onVerse={onVerse} />
+      <div className="ai-foot"><span className="muted small">출처: Theographic · Natural Earth</span></div>
+    </div>
+  );
+}
+
 export function BackgroundCard({ data, book, chapter, onVerse }: { data?: BibleData; book: number; chapter: number; onVerse?: (v: number) => void }) {
   const name = BOOKS[book].name;
   const total = data?.[book]?.length;
@@ -229,7 +241,7 @@ export function ChapterMore({ book, chapter, children }: { book: number; chapter
     <div className={'chap-more' + (open ? ' open' : '')}>
       <button className="cm-btn" onClick={() => setOpen(o => !o)}>
         <span className="cm-t">{book === 18 ? '편' : '장'} 전체 더 알아보기</span>
-        <span className="cm-note">배경 · 지명 · 지도 · 인물 · 깊은 해설{chapter === 1 ? ' · 책 소개' : ''}</span>
+        <span className="cm-note">지도 · 지명·단위 · 깊은 해설{chapter === 1 ? ' · 책 소개' : ''}</span>
         <Chev open={open} />
       </button>
       {open && <div className="cm-body">{children(open)}</div>}

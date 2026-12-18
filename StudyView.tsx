@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { BibleData } from './bible';
-import { goTo } from './store';
+import { goTo, openInNewTab } from './store';
 import { parseRef } from './bible';
 import {
   askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, askPara, paraRange, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
@@ -20,6 +20,8 @@ type TabId = 'explain' | 'xref' | 'lex';
 interface Props {
   data: BibleData; book: number; chapter: number; verses: number[]; page: number;
   onClose: () => void; initialTab?: TabId;
+  /** 이 카드가 있는 탭을 지금 보고 있는지 (다른 탭에서 뒤로 버튼을 누르면 이 카드가 아니라 그 탭이 반응하게) */
+  active?: boolean;
   /** 절을 짧게 눌렀을 때: 아래에서 올라오는 카드 */
   sheet?: { actions: ReactNode; onPrev?: () => void; onNext?: () => void };
 }
@@ -38,14 +40,14 @@ function useDwell(skip: boolean, n: number) {
 }
 
 /** 절을 누르면 나오는 해설: AI 해설 · 관련 구절 · 낱말과 인물 */
-export default function StudyView({ data, book, chapter, verses, page, onClose, initialTab, sheet }: Props) {
+export default function StudyView({ data, book, chapter, verses, page, onClose, initialTab, sheet, active = true }: Props) {
   const v = [...verses].sort((a, b) => a - b).slice(0, 12);
   const [tab, setTab] = useState<TabId>(initialTab || 'explain');
   // 낱말·인물은 그 탭을 처음 열 때 요청 (해설 AI와 자리 다툼을 줄여 해설이 빨라짐)
   const [seen, setSeen] = useState<Record<string, boolean>>({ [initialTab || 'explain']: true });
   useEffect(() => { setSeen(o => (o[tab] ? o : { ...o, [tab]: true })); }, [tab]);
   const [tall, setTall] = useState(false);
-  useBackClose(true, onClose);
+  useBackClose(active, onClose);
   const label = passageLabel(book, chapter, v);
   const ch = data[book][chapter - 1];
 
@@ -387,6 +389,7 @@ function QaItem({ x }: { x: GQa }) {
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
    다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
+  void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
   const into = useAi<IntoAi>(NS.into, key, 400, (s, ph) => askInto(data, book, chapter, verses, s, ph));
   const card = into.val?.card;
@@ -398,7 +401,7 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
       <ParaBg data={data} book={book} chapter={chapter} verse={verses[0]} />
 
       {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
-      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} onGo={onGo} />
+      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} />
 
       {/* 📜 원문 해석 (신약) — 펼쳐 둠 · AI 없이 바로 · 인터넷 없이도 (v1.3.14) */}
       {hasGnt(book) && (
@@ -533,7 +536,7 @@ function otqRev() {
   }
   return OTQ_REV;
 }
-function OtQuotes({ data, book, chapter, verses, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; onGo: Go }) {
+function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: number; chapter: number; verses: number[] }) {
   const nt = book >= 39;
   type Row = { key: string; label: string; kind: number; text: string; go: { book: number; chapter: number; verse: number }; from?: number };
   const rows: Row[] = [];
@@ -564,12 +567,12 @@ function OtQuotes({ data, book, chapter, verses, onGo }: { data: BibleData; book
   if (!rows.length) return null;
   rows.sort((p, q) => p.kind - q.kind);
   return (
-    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 그 구절로' : '이 말씀을 가져온 신약 · 누르면 그 구절로'} open>
+    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 새 탭에서' : '이 말씀을 가져온 신약 · 누르면 새 탭에서'} open>
       <div className="otq">
         {rows.map(r => (
           <div key={r.key} className="otq-row">
             <div className="otq-h">
-              <button className="ref-link" onClick={() => onGo(r.go)}>{r.label}</button>
+              <button className="ref-link" onClick={() => openInNewTab(r.go)}>{r.label}</button>
               <span className={'otq-tag' + (r.kind ? ' see' : '')}>{r.kind ? '참고' : (nt ? '인용' : '인용됨')}</span>
               {r.from !== undefined && <span className="muted small">({r.from}절)</span>}
             </div>

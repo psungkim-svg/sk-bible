@@ -229,6 +229,22 @@ export function openTab(tab: Tab, record = true) {
   setState(s => ({ tab, lastPage: typeof tab === 'number' ? tab : s.lastPage }));
 }
 
+/** v2.1.3 해설에서 누른 구절을 새 탭에서 열기 (보던 탭과 열어 둔 해설은 그대로)
+    처음에는 맨 끝에 탭을 하나 더 만들고(10개까지), 그다음부터는 그 탭을 다시 씀 · 탭이 10개면 맨 끝 탭 */
+export function openInNewTab(loc: { book: number; chapter: number; verse?: number }) {
+  const n = state.settings.pageCount;
+  let i = -1;
+  try { i = Number(localStorage.getItem('sk-xtab') ?? -1); } catch { /* 무시 */ }
+  let fresh = false;
+  if (!(i >= 0 && i < n && i !== state.tab)) {
+    if (n < MAX_PAGES) { i = n; fresh = true; setSettings({ pageCount: n + 1 }); }
+    else i = state.tab === n - 1 ? n - 2 : n - 1;
+    try { localStorage.setItem('sk-xtab', String(i)); } catch { /* 무시 */ }
+  }
+  goTo(i, loc, { record: !fresh });
+  openTab(i);
+}
+
 /** 이전 화면으로. 돌아갈 곳이 없으면 false */
 export function navBack(): boolean {
   while (undo.length) {

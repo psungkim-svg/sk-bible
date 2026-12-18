@@ -1540,6 +1540,7 @@ async function haveKeys(env, keys) {
   }
   return has;
 }
+const SUM_BG_ON = false;   // v2.1.3 읽기 전 요약 · 장의 배경 미리 만들기 끔
 const lightKeys = (b, c) => [`g:${b}.${c}`];   // v1.9.6: 단락 요약은 없앰 → 배경만
 const deepKeys = (b, c) => [keyOf(`q|c|${b}.${c}`), `d:${b}.${c}`];
 const lightDone = (has, b, c) => has.has(`g:${b}.${c}`);
@@ -1791,6 +1792,8 @@ async function cronStep(env, st) {
     }
   }
   // ③ 많이 읽는 책 순서로 📝 읽기 전 요약(장마다 AI 1번)과 배경을 번갈아
+  // v2.1.3 사용자 요청으로 앱에서 📝 읽기 전 요약 · 장의 배경을 뺌 → 더 만들지 않음 (만들어 둔 것은 지우지 않음)
+  if (!SUM_BG_ON) return false;
   st.alt = !st.alt;
   for (const kind of st.alt ? ['sum', 'light'] : ['light', 'sum']) {
     if (kind === 'sum') {
@@ -2483,7 +2486,8 @@ const LIT_MAX_PAUSE = 450; // v1.3.17 ⑦ 해설 미리 만들기가 쉬는 날�
    - 좋은 모델마다 하루 무료 몫이 따로 있음 → 차례로 돌려 씀 (한 모델이 바쁘거나 다 쓰면 다음 모델)
    - hydrogen 은 폰에서 해설을 바로 만들 때도 쓰므로 직역에는 하루 LIT_W_CAP 까지만
    - 좋은 모델이 모두 안 되면 가벼운 모델로 대신 쓰지 않고 다음 차례를 기다림 */
-const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen'];
+// v2.1.3 gemini-3.5-flash 를 다섯째로 더함 (12/18 마태복음 7:1-24 24절 시험 통과 89초 · 품질 같은 급) · 맨 뒤 = 다른 넷을 다 쓴 뒤에만 씀
+const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
 const LIT_W_CAP = { 'gemini-4-hydrogen': 12 };
 /* v2.0.5 모델마다 한 번에 쓰는 절 수 (실제로 시험해서 된 만큼만)
    - 3.6-flash: 26절 시험 통과 (84초) → 24
@@ -2491,7 +2495,7 @@ const LIT_W_CAP = { 'gemini-4-hydrogen': 12 };
    - 3.8-flash: 24절 시험 때 구글이 바빠서(503) 확인 못 함 → 14 (시험 뒤 올림)
    - 4-hydrogen: 느림 (24절 125초 → 끊김) → 14
    - 하루에 두 번 끊기면(524 · 시간 초과 · 글자 한도) 그 모델은 그날 14절로 */
-const LIT_W_N = { 'gemini-3.6-flash': 24, 'gemini-3.8-flash': 14, 'gemini-3-flash-preview': 14, 'gemini-4-hydrogen': 14 };
+const LIT_W_N = { 'gemini-3.6-flash': 24, 'gemini-3.8-flash': 14, 'gemini-3-flash-preview': 14, 'gemini-4-hydrogen': 14, 'gemini-3.5-flash': 24 };
 async function litWN(env, m) {
   let base = LIT_W_N[m] || 14;
   try { const o = JSON.parse((await metaGet(env, 'lwn')) || '{}'); const x = Number(o?.[m]); if (x >= 6 && x <= 26) base = x; } catch { /* */ }   // 시험해서 된 모델만 관리자가 올림 (meta lwn)
