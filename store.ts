@@ -231,6 +231,17 @@ export function openTab(tab: Tab, record = true) {
 
 /** v2.1.3 해설에서 누른 구절을 새 탭에서 열기 (보던 탭과 열어 둔 해설은 그대로)
     처음에는 맨 끝에 탭을 하나 더 만들고(10개까지), 그다음부터는 그 탭을 다시 씀 · 탭이 10개면 맨 끝 탭 */
+/** v2.1.5 새 탭 방식은 그만둠 (사용자 선택: 창으로) → v2.1.3~4 가 늘린 아래 탭 하나를 한 번만 되돌림 (그동안 탭 수를 손수 바꿨으면 그대로 둠) */
+export function undoXtab() {
+  try {
+    const raw = localStorage.getItem('sk-xtab');
+    if (raw === null) return;
+    localStorage.removeItem('sk-xtab');
+    const i = Number(raw);
+    if (i >= 1 && state.settings.pageCount === i + 1) setSettings({ pageCount: i });
+  } catch { /* 무시 */ }
+}
+
 export function openInNewTab(loc: { book: number; chapter: number; verse?: number }): number {
   const n = state.settings.pageCount;
   let i = -1;

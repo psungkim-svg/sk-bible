@@ -7,7 +7,7 @@ import Reader from './ReaderPage';   // v1.3.5: 새 이름 (GitHub에 Reader.tsx
 import SearchView from './SearchView';
 import SettingsView from './SettingsView';
 import ReadingView from './ReadingView';
-import { navBack, openTab, Tab, useStore } from './store';
+import { navBack, openTab, Tab, undoXtab, useStore } from './store';
 import { initBackHandling, registerToast, setRootBack, useWakeLock } from './utils';
 
 /* 아래 페이지 버튼 글씨: 한 화면에 5개가 항상 보이도록, 칸 너비에 맞춰 크기를 줄임 (최대 = 메뉴 글씨 크기) */
@@ -43,6 +43,7 @@ export default function App() {
   const winW = useWindowWidth();
 
   useEffect(() => { loadBible().then(setData).catch(e => setError(String(e.message || e))); }, []);
+  useEffect(() => { undoXtab(); }, []);   // v2.1.5 새 탭 방식이 늘린 탭 되돌림 (한 번만)
 
   useEffect(() => {
     let t: number;

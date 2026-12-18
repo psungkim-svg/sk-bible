@@ -5,12 +5,14 @@
 
 ---
 
-## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.4
+## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.5
 
-1. 새 **`SK-성경-앱-v2.1.4.zip`**을 내려받아 **압축 풀기** → 파일 65개
+1. 새 **`SK-성경-앱-v2.1.5.zip`**을 내려받아 **압축 풀기** → 파일 66개
 2. GitHub 저장소 **psungkim-svg/sk-bible** → **Add file → Upload files** → **choose your files**
-   → 압축 푼 폴더에서 **Ctrl + A** → **열기** → 65개가 다 올라가면 **Commit changes**
+   → 압축 푼 폴더에서 **Ctrl + A** → **열기** → 66개가 다 올라가면 **Commit changes**
    (같은 이름 파일은 자동으로 새 것으로 바뀝니다. v1.5.0에서 새로 생긴 파일 6개: `bookinfo.ts`, `study.ts`, `StudyView.tsx`, `ChapterInfo.tsx`, `MemoryView.tsx`, `xref.json`(관련 구절 자료). GitHub에 예전 `bsb-headings.json`이 남아 있어도 괜찮습니다 — 쓰지 않는 파일이라 그냥 두셔도 됩니다)
+   > 🔗 v2.1.5: 해설 카드의 📕 구약 인용 · 🔗 관련 구절을 누르면 해설 카드 위에 그 장이 **창**으로 뜹니다(누른 절은 노랗게). ✕ · 뒤로 · 바깥을 누르면 창만 닫히고 보던 해설은 그대로입니다. 절을 톡 쳤을 때 나오는 해설 맨 아래에 🔗 관련 구절이 생겼습니다. 새 탭 방식 때 늘어난 아래 탭 하나는 저절로 원래대로 돌아갑니다. **새 파일 `VersePop.tsx`(파일 66개)**. 바뀐 파일: `VersePop.tsx`(새), `StudyView.tsx`, `store.ts`, `App.tsx`, `styles.css`, `pwa.ts`, `package.json`, `README.md`
+   >
    > 🗺️ v2.1.4: 해설 카드가 열려 있을 때 성경 쪽 아무 데나 톡 치면 카드가 닫힙니다. 이 장에 나오는 곳 지도를 더 넓게(위쪽을 더) 보여 주고 나라 · 바다 이름이 나옵니다. 구약 인용을 새 탭에서 열 때 알림이 나옵니다. 바뀐 파일: `ReaderPage.tsx`, `GeoView.tsx`, `StudyView.tsx`, `store.ts`, `pwa.ts`, `package.json`, `README.md`
    >
    > 📕 v2.1.3: 구약 인용에서 구절 이름을 누르면 **새 탭**에서 열립니다. 보던 탭과 해설 카드는 그대로 있고, 뒤로 버튼을 누르면 보던 탭으로 돌아옵니다. 처음 한 번은 아래 탭이 하나 늘고(설정 → 페이지 수에서 줄일 수 있음), 그다음부터는 그 탭을 다시 씁니다. 다른 탭에 갔다 와도 열어 둔 해설 카드가 그대로 있습니다. (v2.1.2를 아직 안 올렸으면 v2.1.3만 올리면 됩니다.) 장 맨 위의 📝 읽기 전 요약을 뺐고(모든 책), 장 전체 더 알아보기에서 장의 배경 · 이 장의 인물을 뺐습니다(지도 · 지명·단위 · 깊은 해설은 그대로). 직역을 쓰는 좋은 AI를 하나 더 씁니다(검사는 그대로). 바뀐 파일: `store.ts`, `StudyView.tsx`, `ReaderPage.tsx`, `ChapterTop.tsx`, `worker.js`, `pwa.ts`, `package.json`, `README.md`

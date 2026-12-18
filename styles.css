@@ -1115,3 +1115,16 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .otq-tag { font-size: calc(var(--desc) * .8); font-weight: 700; padding: 1px 7px; border-radius: 9px; background: var(--accent); color: #fff; }
 .otq-tag.see { background: var(--bg2); color: var(--muted); border: 1px solid var(--line); }
 .otq-t { line-height: var(--dlh, 1.6); word-break: keep-all; }
+
+/* v2.1.5 구절 창 (해설 카드 위) */
+.vpop-back { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; padding: 5vh 8px; animation: fade .15s; }
+.vpop { width: 100%; max-width: 720px; max-height: 100%; height: 86vh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); overflow: hidden; }
+.vpop-h { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); background: var(--card); }
+.vpop-t { flex: 1; min-width: 0; font-size: var(--title, 20px); font-weight: 700; }
+.vpop-t b { color: var(--accent); margin-left: 4px; }
+.vpop-x { width: 44px; height: 44px; border-radius: 10px; font-size: 22px; flex: none; }
+.vpop-body { flex: 1; overflow-y: auto; padding: 6px 10px 20px; -webkit-overflow-scrolling: touch; }
+.vpop-v { padding: calc(var(--vg, 8px) / 2) 4px; }
+.vpop-foot { padding: 6px 12px; border-top: 1px solid var(--line); text-align: center; }
+[data-theme="dark"] .vpop { background: #141d33; border-color: #33466e; }
+[data-theme="dark"] .vpop-h { background: #1d2b4a; border-color: #33466e; }

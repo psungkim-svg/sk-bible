@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { BibleData } from './bible';
-import { goTo, openInNewTab } from './store';
+import { goTo } from './store';
+import VersePop, { PopRef } from './VersePop';
 import { parseRef } from './bible';
 import {
   askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, askPara, paraRange, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
@@ -9,7 +10,7 @@ import {
 import { PtList } from './Pt';
 import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
-import { toast, useBackClose } from './utils';
+import { useBackClose } from './utils';
 import OrigBox from './OrigBox';
 import { hasGnt } from './gntData';
 import { Chev } from './ToolIcons';
@@ -436,6 +437,22 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
           <TrCompare book={book} chapter={chapter} verses={verses} />
         </div>
       </Fold>
+
+      {/* v2.1.5 🔗 관련 구절 (사용자 선택: 해설 맨 아래 접힌 칸) · 누르면 창으로 (보던 해설 그대로) */}
+      <Fold title="🔗 관련 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
+        <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
+      </Fold>
+    </>
+  );
+}
+
+function XrefPop({ data, book, chapter, verses }: { data: BibleData; book: number; chapter: number; verses: number[] }) {
+  const [pop, setPop] = useState<PopRef | null>(null);
+  return (
+    <>
+      <XrefTab data={data} book={book} chapter={chapter} verses={verses} openLabel="창으로 보기 ↗"
+        onOpen={x => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })} />
+      {pop && <VersePop data={data} at={pop} onClose={() => setPop(null)} />}
     </>
   );
 }
@@ -538,7 +555,8 @@ function otqRev() {
 }
 function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: number; chapter: number; verses: number[] }) {
   const nt = book >= 39;
-  type Row = { key: string; label: string; kind: number; text: string; go: { book: number; chapter: number; verse: number }; from?: number };
+  type Row = { key: string; label: string; kind: number; text: string; go: PopRef; from?: number };
+  const [pop, setPop] = useState<PopRef | null>(null);
   const rows: Row[] = [];
   const seen = new Set<string>();
   for (const v of verses) {
@@ -551,7 +569,7 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
         if (!ch) continue;
         const end = Math.min(z, a + 2);
         const text = Array.from({ length: end - a + 1 }, (_, i) => ch[a + i - 1]).filter(Boolean).join(' ') + (z > end ? ' …' : '');
-        rows.push({ key, label: `${BOOKS[ob].name} ${oc}:${a}${z > a ? '-' + z : ''}`, kind, text, go: { book: ob, chapter: oc, verse: a }, from: verses.length > 1 ? v : undefined });
+        rows.push({ key, label: `${BOOKS[ob].name} ${oc}:${a}${z > a ? '-' + z : ''}`, kind, text, go: { book: ob, chapter: oc, verse: a, endVerse: z }, from: verses.length > 1 ? v : undefined });
       }
     } else {
       for (const x of otqRev().get(`${book}.${chapter}.${v}`) || []) {
@@ -567,12 +585,12 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
   if (!rows.length) return null;
   rows.sort((p, q) => p.kind - q.kind);
   return (
-    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 새 탭에서' : '이 말씀을 가져온 신약 · 누르면 새 탭에서'} open>
+    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 창으로' : '이 말씀을 가져온 신약 · 누르면 창으로'} open>
       <div className="otq">
         {rows.map(r => (
           <div key={r.key} className="otq-row">
             <div className="otq-h">
-              <button className="ref-link" onClick={() => { const i = openInNewTab(r.go); toast(`아래 ${i + 1}번째 탭에서 열었습니다 · 뒤로 가기 = 보던 해설`); }}>{r.label}</button>
+              <button className="ref-link" onClick={() => setPop(r.go)}>{r.label}</button>
               <span className={'otq-tag' + (r.kind ? ' see' : '')}>{r.kind ? '참고' : (nt ? '인용' : '인용됨')}</span>
               {r.from !== undefined && <span className="muted small">({r.from}절)</span>}
             </div>
@@ -581,6 +599,7 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
         ))}
         <p className="desc small src-line">인용 = 신약이 그 구약 말씀을 가져와 씀 · 참고 = 비슷한 말씀 · 출처: BSB 각주 (공개)</p>
       </div>
+      {pop && <VersePop data={data} at={pop} onClose={() => setPop(null)} />}
     </Fold>
   );
 }
@@ -690,7 +709,7 @@ function AskMore({ data, book, chapter, verses, vkey }: { data: BibleData; book:
 }
 
 /* ---------- ③ 관련 구절 ---------- */
-function XrefTab({ data, book, chapter, verses, onOpen }: { data: BibleData; book: number; chapter: number; verses: number[]; onOpen: (x: XRef) => void }) {
+function XrefTab({ data, book, chapter, verses, onOpen, openLabel }: { data: BibleData; book: number; chapter: number; verses: number[]; onOpen: (x: XRef) => void; openLabel?: string }) {
   const [cur, setCur] = useState(verses[0]);
   const [list, setList] = useState<XRef[] | null>(null);
   const [err, setErr] = useState('');
@@ -721,7 +740,7 @@ function XrefTab({ data, book, chapter, verses, onOpen }: { data: BibleData; boo
           <div className={'txt' + (open === i ? '' : ' clamp')}>{xrefText(data, x)}</div>
           {open === i && (
             <div className="acts">
-              <button onClick={e => { e.stopPropagation(); onOpen(x); }}>이 말씀으로 가기 →</button>
+              <button onClick={e => { e.stopPropagation(); onOpen(x); }}>{openLabel || '이 말씀으로 가기 →'}</button>
             </div>
           )}
         </div>
