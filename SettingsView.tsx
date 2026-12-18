@@ -98,9 +98,9 @@ export default function SettingsView({ active }: { active: boolean }) {
           <h3>좌우 여백</h3>
           <div className="slider-row">
             <span>꽉 차게</span>
-            <input type="range" min={0} max={30} step={1} value={s.sideMargin} onChange={e => set('sideMargin', +e.target.value)} />
+            <input type="range" min={0} max={20} step={1} value={Math.min(20, s.sideMargin)} onChange={e => set('sideMargin', +e.target.value)} />
             <span>넓게</span>
-            <span className="val">{s.sideMargin}</span>
+            <span className="val">{Math.min(20, s.sideMargin)}</span>
           </div>
           <h3>절 번호 위치</h3>
           <div className="seg">

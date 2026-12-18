@@ -101,6 +101,7 @@ function withDefaults(saved: Record<string, unknown> | undefined): Settings {
   if (ui && o.menuFontSize == null) o.menuFontSize = ui;
   if (ui && o.descFontSize == null) o.descFontSize = ui;
   delete o.uiFontSize;
+  if (Number(o.sideMargin) > 20) o.sideMargin = 20;   // v2.1.10 좌우 여백은 0~20 (사용자 요청)
   return { ...DEFAULT_SETTINGS, ...(o as Partial<Settings>) };
 }
 
