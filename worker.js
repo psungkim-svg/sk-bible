@@ -2715,7 +2715,8 @@ async function litOnce(env, d, b, c, vs0, why = {}) {
   }
   if (!w) { const e = new Error('AI를 사용할 수 없습니다'); e.tries = tries; throw e; }
   const res = litParse(w.out, d, vs);
-  const ck = await litCheck(env, d, c, res, LIT_HARD.has(`${b}.${c}`), w.model);
+  // v2.1.7 검사 모델(가벼운)이 오늘 한도면 다른 좋은 모델이 검사 (어려운 장과 같은 길 · 더 믿을 만함) → 직역이 멈추지 않음
+  const ck = await litCheck(env, d, c, res, LIT_HARD.has(`${b}.${c}`) || gemOut(LIT_MODELS[0]), w.model);
   const ok = {}, bad = new Map();
   for (const v of vs) {
     const r = res[v];
@@ -3053,7 +3054,9 @@ async function runLit(env) {
     }
     const d = await litChapData(env, job.b, job.c);
     if (!d) { await metaSet(env, 'ljob', ''); return; }
-    if (gemOut(LIT_MODELS[0]) && !LIT_HARD.has(`${job.b}.${job.c}`)) { st.log.push('검사 모델이 오늘 한도 → 쓰지 않고 내일 (좋은 모델 몫을 버리지 않게)'); return; }
+    // v2.1.7 검사 모델이 한도여도 좋은 모델이 둘 이상 남아 있으면 계속 (하나는 쓰고 다른 하나가 검사)
+    if (gemOut(LIT_MODELS[0]) && !LIT_HARD.has(`${job.b}.${job.c}`) && (await litWriters(env)).length < 2) { st.log.push('검사 모델이 오늘 한도 · 검사할 다른 좋은 모델도 없음 → 내일 (좋은 모델 몫을 버리지 않게)'); return; }
+    if (gemOut(LIT_MODELS[0])) st.log.push('검사 모델 한도 → 다른 좋은 모델이 검사');
     const ws0 = await litWriters(env);
     const n = Math.min(await litN(env), ws0.length ? await litWN(env, ws0[0]) : 14);
     let vs = litTake(job.miss, n);
@@ -3178,7 +3181,7 @@ export default {
         if (j) pre.now = `${KO_NAME[j.b]} ${j.c}장 · 주석 ${Math.min(j.i, preComms(j.b).length)}/${preComms(j.b).length} · ${(j.done || []).length}/${j.miss.length}절`;
         pre.last = JSON.parse((await metaGet(env, 'plast')) || 'null');
         const L_REDO = await metaGet(env, 'lredo'), L_LATER = await metaGet(env, 'lmql');
-        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, redo: (() => { try { return JSON.parse(L_REDO || '[]').length; } catch { return 0; } })(), later: (() => { try { return JSON.parse(L_LATER || '[]').length; } catch { return 0; } })(), doubt: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%' AND v NOT LIKE '%\"qc\":\"%' AND v NOT LIKE '%\"rd\":1%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, blank: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"bad\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
+        pre.lit = { verses: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ?").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, today: Number(await metaGet(env, 'lq|' + pday())) || 0, max: await litMax(env), writers: Object.fromEntries(await Promise.all(LIT_W_MODELS.map(async m => [m.replace('gemini-', ''), Number(await metaGet(env, `lw|${m}|${pday()}`)) || 0]))), linked: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"wm\":[%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, redo: (() => { try { return JSON.parse(L_REDO || '[]').length; } catch { return 0; } })(), later: (() => { try { return JSON.parse(L_LATER || '[]').length; } catch { return 0; } })(), doubt: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"q\":\"%' AND v NOT LIKE '%\"qc\":\"%' AND v NOT LIKE '%\"rd\":1%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, blank: Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= ? AND k < ? AND v LIKE '%\"bad\":\"%'").bind(LIT_P, `${CACHE_VER}|lt2}`).first())?.n) || 0, ln: await litN(env), out: JSON.parse((await metaGet(env, 'gx|' + pday())) || '[]').map(m => String(m).replace('gemini-', '')), lerr: JSON.parse((await metaGet(env, 'lerr')) || 'null'), mapq: JSON.parse((await metaGet(env, 'lmq')) || '[]').length, job: JSON.parse((await metaGet(env, 'ljob')) || 'null'), last: JSON.parse((await metaGet(env, 'llast')) || 'null') };
         if (pre.lit.job) pre.lit.job = `${KO_NAME[pre.lit.job.b]} ${pre.lit.job.c}장 · 남은 ${pre.lit.job.miss.length}절`;
         pre.pause = (await metaGet(env, 'ppause')) ?? JSON.stringify(PPAUSE_DEFAULT) + ' (마태복음 7장까지 만들면 쉼)';
         pre.defko = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ai WHERE k >= 'dk|' AND k < 'dk}'").first())?.n) || 0;

@@ -5,12 +5,16 @@
 
 ---
 
-## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.6
+## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.8
 
-1. 새 **`SK-성경-앱-v2.1.6.zip`**을 내려받아 **압축 풀기** → 파일 66개
+1. 새 **`SK-성경-앱-v2.1.8.zip`**을 내려받아 **압축 풀기** → 파일 66개
 2. GitHub 저장소 **psungkim-svg/sk-bible** → **Add file → Upload files** → **choose your files**
    → 압축 푼 폴더에서 **Ctrl + A** → **열기** → 66개가 다 올라가면 **Commit changes**
    (같은 이름 파일은 자동으로 새 것으로 바뀝니다. v1.5.0에서 새로 생긴 파일 6개: `bookinfo.ts`, `study.ts`, `StudyView.tsx`, `ChapterInfo.tsx`, `MemoryView.tsx`, `xref.json`(관련 구절 자료). GitHub에 예전 `bsb-headings.json`이 남아 있어도 괜찮습니다 — 쓰지 않는 파일이라 그냥 두셔도 됩니다)
+   > 🌏 v2.1.8: 장 깊은 해설의 🌏 성경 전체 이야기 속에서 구절을 누르면 창으로 뜹니다(보던 장 깊은 해설은 그대로). v2.1.7을 안 올렸으면 이것만 올리면 됩니다. 바뀐 파일: `ChapterStudy.tsx`, `pwa.ts`, `package.json`, `README.md` (파일 66개)
+   >
+   > ⚡ v2.1.7: 서버만 바뀜 — 직역 검사 AI(가벼운)가 그날 한도를 다 쓰면 직역을 쓰지 않은 다른 좋은 AI가 검사합니다. 그래서 직역이 하루 중간에 멈추지 않습니다(검사는 더 꼼꼼해짐). 바뀐 파일: `worker.js`, `pwa.ts`, `package.json`, `README.md` (파일 66개)
+   >
    > ⚡ v2.1.6: 절을 톡 쳤을 때 나오는 해설에서 🔗 관련 구절을 맨 위(접힌 칸)로 옮겼습니다. 서버: 직역을 쓰는 좋은 AI가 남아 있는 동안에는 해설 미리 만들기가 직역 검사 AI의 몫을 쓰지 않아서, 직역이 하루 중간에 멈추지 않습니다(검사 · 품질은 그대로). 바뀐 파일: `StudyView.tsx`, `worker.js`, `pwa.ts`, `package.json`, `README.md` (파일 66개)
    >
    > 🔗 v2.1.5: 해설 카드의 📕 구약 인용 · 🔗 관련 구절을 누르면 해설 카드 위에 그 장이 **창**으로 뜹니다(누른 절은 노랗게). ✕ · 뒤로 · 바깥을 누르면 창만 닫히고 보던 해설은 그대로입니다. 절을 톡 쳤을 때 나오는 해설 맨 아래에 🔗 관련 구절이 생겼습니다. 새 탭 방식 때 늘어난 아래 탭 하나는 저절로 원래대로 돌아갑니다. **새 파일 `VersePop.tsx`(파일 66개)**. 바뀐 파일: `VersePop.tsx`(새), `StudyView.tsx`, `store.ts`, `App.tsx`, `styles.css`, `pwa.ts`, `package.json`, `README.md`

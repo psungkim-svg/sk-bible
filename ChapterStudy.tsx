@@ -1,3 +1,4 @@
+import VersePop, { PopRef } from './VersePop';
 import { useEffect, useState } from 'react';
 import { BibleData } from './bible';
 import { BOOKS } from './books';
@@ -65,7 +66,7 @@ export default function ChapterStudy({ data, book, chapter, page, onClose, onAft
           {busy && !prog && !val && <Waiting text="준비 중…" />}
           {ai && <GroundedBody ai={ai} prog={prog} titles={{ comm: '📚 주석가들은 이 장을 이렇게 봅니다', qa: '❓ 어려운 곳 풀이' }} noDebates={!busy && !prog} />}
 
-          <ChapterLinks data={data} book={book} chapter={chapter} count={max} onGo={go} />
+          <ChapterLinks data={data} book={book} chapter={chapter} count={max} />
 
           {ai && (failed > 0 || (!prog && val?.partial)) && <div className="ai-err">일부 실패 · 아래 ↻ 다시 해설</div>}
           {ai && (
@@ -81,7 +82,8 @@ export default function ChapterStudy({ data, book, chapter, page, onClose, onAft
 }
 
 /** 🌏 성경 전체 이야기 속에서 — 관주 자료로 이 장과 가장 많이 이어지는 구절 (본문과 함께) */
-function ChapterLinks({ data, book, chapter, count, onGo }: { data: BibleData; book: number; chapter: number; count: number; onGo: Go }) {
+function ChapterLinks({ data, book, chapter, count }: { data: BibleData; book: number; chapter: number; count: number }) {
+  const [pop, setPop] = useState<PopRef | null>(null);   // v2.1.8 구절 창 (절 해설의 🔗 관련 구절과 같게 · 보던 장 깊은 해설 그대로)
   const [list, setList] = useState<(XRef & { from: number })[] | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -92,16 +94,17 @@ function ChapterLinks({ data, book, chapter, count, onGo }: { data: BibleData; b
   if (err) return null;
   return (
     <>
-      <div className="ai-sec">🌏 성경 전체 이야기 속에서 <span className="ai-note">관주 자료</span></div>
+      <div className="ai-sec">🌏 성경 전체 이야기 속에서 <span className="ai-note">관주 자료 · 누르면 창으로</span></div>
       {!list && <Waiting text="찾는 중…" />}
       {list && list.length === 0 && <p className="desc">자료 없음</p>}
       {list?.map((x, i) => (
         <div key={i} className="deep-link">
-          <button className="ref-link" onClick={() => onGo({ book: x.book, chapter: x.chapter, verse: x.verse })}>{xrefLabel(x)}</button>
+          <button className="ref-link" onClick={() => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })}>{xrefLabel(x)}</button>
           <span className="muted small"> ← {x.from}절</span>
           <div className="link-text">{xrefText(data, x)}</div>
         </div>
       ))}
+      {pop && <VersePop data={data} at={pop} onClose={() => setPop(null)} />}
     </>
   );
 }
