@@ -1142,7 +1142,11 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .nav-btn .pg-x { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; line-height: 22px; border-radius: 50%; font-size: 12px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); text-align: center; }
 
 /* v2.1.12 탭으로 보기 */
-.ai-verse .acts { flex-wrap: wrap; }
+/* v2.1.13 관련 구절 버튼 세 개(복사 · 창으로 보기 · 탭으로 보기)를 한 줄에: 칸을 셋으로 나누고, 좁으면 글자만 조금 작게 */
+.xref .acts { flex-wrap: nowrap; gap: 5px; container-type: inline-size; }
+.xref .acts button { flex: 1 1 0; min-width: 0; padding: 6px 2px; white-space: nowrap; letter-spacing: -.5px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  font-size: min(var(--menu), calc((100cqi - 10px) / 3 / 5.9)); }
 .tab-ic { vertical-align: -0.15em; }
 .cp-btn.tab-btn { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; font-weight: 700; color: var(--accent); }
 .cp-btn.tab-btn .tab-ic { width: 18px; height: 18px; }

@@ -452,7 +452,7 @@ function XrefPop({ data, book, chapter, verses }: { data: BibleData; book: numbe
   const [pop, setPop] = useState<PopRef | null>(null);
   return (
     <>
-      <XrefTab data={data} book={book} chapter={chapter} verses={verses} openLabel="창으로 보기 ↗"
+      <XrefTab data={data} book={book} chapter={chapter} verses={verses} openLabel="창으로 보기"
         onTab={x => openInNewTab({ book: x.book, chapter: x.chapter, verse: x.verse })}
         onOpen={x => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })} />
       {pop && <VersePop data={data} at={pop} onClose={() => setPop(null)} />}
@@ -755,7 +755,7 @@ function XrefTab({ data, book, chapter, verses, onOpen, openLabel, onTab }: { da
             <div className="acts">
               <button onClick={e => { e.stopPropagation(); copyVerses(data, x.book, x.chapter, rangeVs(x.verse, x.endChapter === x.chapter ? x.endVerse : undefined), x.endChapter, x.endVerse); }}>📋 복사</button>
               <button onClick={e => { e.stopPropagation(); onOpen(x); }}>{openLabel || '이 말씀으로 가기 →'}</button>
-              {onTab && <button onClick={e => { e.stopPropagation(); onTab(x); }}><TabIcon /> 탭으로 보기</button>}
+              {onTab && <button onClick={e => { e.stopPropagation(); onTab(x); }}>탭으로 보기</button>}
             </div>
           )}
         </div>
