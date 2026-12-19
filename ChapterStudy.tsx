@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { BibleData } from './bible';
 import { BOOKS } from './books';
 import { getHeads } from './headings';
-import { goTo } from './store';
+import { goTo, openInNewTab } from './store';
 import { chapterLinks, COMMENTARY_SHORT, NS, runDeepChapter, XRef, xrefLabel, xrefText } from './study';
-import { DebateBox, EasySummary, Go, GroundedBody, realDebates, useDeep, Waiting } from './StudyView';
+import { DebateBox, EasySummary, Go, GroundedBody, realDebates, TabIcon, useDeep, Waiting } from './StudyView';
 import { useBackClose } from './utils';
 
 /* ================================================================
@@ -17,10 +17,10 @@ import { useBackClose } from './utils';
    ⚖️ 해석이 갈리는 곳 — 주석끼리 다르게 볼 때만
    🌏 성경 전체 이야기 속에서 — 관주 자료(OpenBible)로 이어지는 구절과 그 본문
    ================================================================ */
-interface Props { data: BibleData; book: number; chapter: number; page: number; onClose: () => void; onAfterGo?: () => void }
+interface Props { data: BibleData; book: number; chapter: number; page: number; onClose: () => void; onAfterGo?: () => void; active?: boolean }
 
-export default function ChapterStudy({ data, book, chapter, page, onClose, onAfterGo }: Props) {
-  useBackClose(true, onClose);
+export default function ChapterStudy({ data, book, chapter, page, onClose, onAfterGo, active = true }: Props) {
+  useBackClose(active, onClose);   // v2.1.12 다른 탭을 보는 동안에는 뒤로 버튼이 이 창을 닫지 않음
   const key = `${book}:${chapter}`;
   const unit = book === 18 ? '편' : '장';
   const max = data[book][chapter - 1].length;
@@ -103,6 +103,7 @@ function ChapterLinks({ data, book, chapter, count }: { data: BibleData; book: n
           <button className="ref-link" onClick={() => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })}>{xrefLabel(x)}</button>
           <span className="muted small"> ← {x.from}절</span>
           <button className="cp-btn" aria-label="복사" onClick={() => copyVerses(data, x.book, x.chapter, rangeVs(x.verse, x.endChapter === x.chapter ? x.endVerse : undefined), x.endChapter, x.endVerse)}>📋</button>
+          <button className="cp-btn tab-btn" aria-label="탭으로 보기" onClick={() => openInNewTab({ book: x.book, chapter: x.chapter, verse: x.verse })}><TabIcon /><span>탭</span></button>
           <div className="link-text">{xrefText(data, x)}</div>
         </div>
       ))}

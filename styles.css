@@ -1140,3 +1140,9 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .vpop-acts button { flex: 1; height: 44px; border-radius: 10px; font-size: var(--menu); font-weight: 700; background: var(--bg2); }
 .vpop-acts button.primary { flex: 2; background: var(--accent); color: #fff; }
 .nav-btn .pg-x { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; line-height: 22px; border-radius: 50%; font-size: 12px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); text-align: center; }
+
+/* v2.1.12 탭으로 보기 */
+.ai-verse .acts { flex-wrap: wrap; }
+.tab-ic { vertical-align: -0.15em; }
+.cp-btn.tab-btn { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; font-weight: 700; color: var(--accent); }
+.cp-btn.tab-btn .tab-ic { width: 18px; height: 18px; }

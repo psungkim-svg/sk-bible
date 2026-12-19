@@ -519,7 +519,7 @@ export default function Reader({ index, data, active }: Props) {
       )}
 
 
-      {chapOpen && <ChapterStudy data={data} book={book} chapter={chapter} page={index} onClose={() => setChapOpen(false)} />}
+      {chapOpen && <ChapterStudy data={data} book={book} chapter={chapter} page={index} active={active} onClose={() => setChapOpen(false)} />}
 
       {pickerOpen && (
         <BookPicker

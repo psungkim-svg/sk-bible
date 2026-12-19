@@ -71,8 +71,7 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
       {/* 해설 · 관련 구절은 미리 만들어 두고, 낱말 탭은 처음 열 때 만듦 */}
       <div hidden={tab !== 'explain'}><ExplainTab data={data} book={book} chapter={chapter} verses={v} kor={v.map(x => ch[x - 1])}
         onGo={r => { onClose(); goTo(page, { book: r.book, chapter: r.chapter, verse: r.verse ?? 1 }); }} /></div>
-      <div hidden={tab !== 'xref'}><XrefTab data={data} book={book} chapter={chapter} verses={v} openLabel="새 탭으로 가기 →"
-        onOpen={x => { void page; openInNewTab({ book: x.book, chapter: x.chapter, verse: x.verse }); }} /></div>
+      <div hidden={tab !== 'xref'}><XrefPop data={data} book={book} chapter={chapter} verses={v} /></div>
       <div hidden={tab !== 'lex'}>{seen.lex && <LexTab data={data} book={book} chapter={chapter} verses={v} />}</div>
     </div>
   );
@@ -454,6 +453,7 @@ function XrefPop({ data, book, chapter, verses }: { data: BibleData; book: numbe
   return (
     <>
       <XrefTab data={data} book={book} chapter={chapter} verses={verses} openLabel="창으로 보기 ↗"
+        onTab={x => openInNewTab({ book: x.book, chapter: x.chapter, verse: x.verse })}
         onOpen={x => setPop({ book: x.book, chapter: x.chapter, verse: x.verse, endVerse: x.endChapter === x.chapter ? x.endVerse : undefined })} />
       {pop && <VersePop data={data} at={pop} onClose={() => setPop(null)} />}
     </>
@@ -712,8 +712,17 @@ function AskMore({ data, book, chapter, verses, vkey }: { data: BibleData; book:
   );
 }
 
+/** v2.1.12 '탭으로 보기' 아이콘 (아래 탭 줄에 새 탭이 생김) */
+export function TabIcon() {
+  return (
+    <svg className="tab-ic" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M3 8h7l2-3h9v14H3z" /><path d="M12 10v6M9 13h6" />
+    </svg>
+  );
+}
+
 /* ---------- ③ 관련 구절 ---------- */
-function XrefTab({ data, book, chapter, verses, onOpen, openLabel }: { data: BibleData; book: number; chapter: number; verses: number[]; onOpen: (x: XRef) => void; openLabel?: string }) {
+function XrefTab({ data, book, chapter, verses, onOpen, openLabel, onTab }: { data: BibleData; book: number; chapter: number; verses: number[]; onOpen: (x: XRef) => void; openLabel?: string; onTab?: (x: XRef) => void }) {
   const [cur, setCur] = useState(verses[0]);
   const [list, setList] = useState<XRef[] | null>(null);
   const [err, setErr] = useState('');
@@ -746,6 +755,7 @@ function XrefTab({ data, book, chapter, verses, onOpen, openLabel }: { data: Bib
             <div className="acts">
               <button onClick={e => { e.stopPropagation(); copyVerses(data, x.book, x.chapter, rangeVs(x.verse, x.endChapter === x.chapter ? x.endVerse : undefined), x.endChapter, x.endVerse); }}>📋 복사</button>
               <button onClick={e => { e.stopPropagation(); onOpen(x); }}>{openLabel || '이 말씀으로 가기 →'}</button>
+              {onTab && <button onClick={e => { e.stopPropagation(); onTab(x); }}><TabIcon /> 탭으로 보기</button>}
             </div>
           )}
         </div>

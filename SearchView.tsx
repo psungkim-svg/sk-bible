@@ -321,7 +321,7 @@ export default function SearchView({ data, active }: { data: BibleData; active: 
           </>
         )}
       </div>
-      {deep && <ChapterStudy data={data} book={deep.book} chapter={deep.chapter} page={target} onClose={() => setDeep(null)} onAfterGo={() => openTab(target as 0)} />}
+      {deep && <ChapterStudy data={data} book={deep.book} chapter={deep.chapter} page={target} active={active} onClose={() => setDeep(null)} onAfterGo={() => openTab(target as 0)} />}
     </div>
   );
 }

@@ -91,6 +91,10 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.12', [
+    '관련 구절: 📋 복사 · 창으로 보기 옆에 "탭으로 보기" (아래에 새 탭) · 꾹 눌러 연 관련 구절도 같은 세 가지',
+    '장 깊은 해설 🌏 성경 전체 이야기 속에서: 📋 옆에 [탭] 아이콘 · 새 탭을 보다가 뒤로 = 보던 탭의 깊은 해설 그대로',
+  ]],
   ['2.1.11', [
     '보안 점검: 앱을 만드는 도구(vite 6.4.6 · vite-plugin-pwa 1.3 등)를 고친 판으로 바꿈 → GitHub 보안 경고 0개 · 화면과 기능은 그대로',
   ]],

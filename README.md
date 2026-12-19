@@ -5,12 +5,14 @@
 
 ---
 
-## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.11
+## 🆕 업데이트 방법 (이미 설치해서 쓰고 있다면 여기만 하세요) — v2.1.12
 
-1. 새 **`SK-성경-앱-v2.1.11.zip`**을 내려받아 **압축 풀기** → 파일 66개
+1. 새 **`SK-성경-앱-v2.1.12.zip`**을 내려받아 **압축 풀기** → 파일 66개
 2. GitHub 저장소 **psungkim-svg/sk-bible** → **Add file → Upload files** → **choose your files**
    → 압축 푼 폴더에서 **Ctrl + A** → **열기** → 66개가 다 올라가면 **Commit changes**
    (같은 이름 파일은 자동으로 새 것으로 바뀝니다. v1.5.0에서 새로 생긴 파일 6개: `bookinfo.ts`, `study.ts`, `StudyView.tsx`, `ChapterInfo.tsx`, `MemoryView.tsx`, `xref.json`(관련 구절 자료). GitHub에 예전 `bsb-headings.json`이 남아 있어도 괜찮습니다 — 쓰지 않는 파일이라 그냥 두셔도 됩니다)
+   > 🗂 v2.1.12: 관련 구절에 "탭으로 보기" · 성경 전체 이야기 속에서 📋 옆 [탭] 아이콘. 바뀐 파일: `StudyView.tsx`, `ChapterStudy.tsx`, `ReaderPage.tsx`, `SearchView.tsx`, `styles.css`, `pwa.ts`, `package.json`, `package-lock.json`, `README.md`
+   >
    > 🔒 v2.1.11: 보안 점검 — 앱을 만드는 도구만 고친 판으로 바꿈(vite 6.4.6, vite-plugin-pwa 1.3, @vitejs/plugin-react 4.7, glob 15). 폰 화면·기능은 그대로. 바뀐 파일: `package.json`, `package-lock.json`, `pwa.ts`, `README.md`
    >
    > ↔ v2.1.10: 설정 → 좌우 여백 0~20. 이번부터 GitHub에 직접 올림 (zip 내려받기 없이). 바뀐 파일: `SettingsView.tsx`, `store.ts`, `pwa.ts`, `package.json`, `README.md`
