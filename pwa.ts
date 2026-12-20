@@ -91,6 +91,9 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.15', [
+    '📜 원문 해석 아래 안내 글을 짧게: "원문 직역은 원문을 이해하도록 돕는 참고 자료이며 성경 본문이 아님." · "원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 헬라어 원문 · 문법 · 사전(Abbott-Smith)"',
+  ]],
   ['2.1.14', [
     '📍 이 단락의 배경을 없앰 (지금까지 만든 것도 모두 지움) → 해설은 🔗 관련 구절 · 📕 구약 인용 · 📜 원문 해석 · 📚 주석풀이 · 💬 · 📖 번역 비교',
     '서버: 📍 · 📚 미리 만들기를 멈춤 (곧 💡 말씀 풀이로 바뀔 준비 · 직역은 그대로 계속)',

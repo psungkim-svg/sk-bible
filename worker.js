@@ -1051,7 +1051,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
     /* v2.1.14 📍 단락 배경 지우기 (시험 열쇠만): dry = 지우기 전에 백업용으로 읽기 (off 부터 n 개씩) · 아니면 지움 */
     if (body.step === 'para-purge' && (await isLab(request)) && (await dbOn(env))) {
-      const pat = '*|p|[0-9]*';
+      const pat = '*|g[23]|p|[0-9]*';   // 📍 만 (v190|p|책.장 = 틴데일 장 소개는 다른 기능 → 지우면 안 됨)
       if (body.dry) {
         const off = Math.max(0, Number(body.off) || 0), n = Math.min(200, Math.max(1, Number(body.n) || 100));
         const tot = await env.DB.prepare('SELECT COUNT(*) AS c FROM ai WHERE k GLOB ?').bind(pat).first();

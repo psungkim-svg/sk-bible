@@ -76,7 +76,8 @@ export default function OrigBox({ book, chapter, verses, kor }: { book: number; 
       ))}
       <div className="gnt-foot">
         낱말을 누르면 사전이 열립니다. 직역의 말을 누르면 그 말이 나온 헬라어 낱말이 노랗게 표시됩니다.{anyNote && <> <span className="gnt-eds">{EDS_NOTE}</span></>}
-        <br />원문 직역은 원문을 이해하도록 돕는 참고 자료이며 성경 본문이 아닙니다. 원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 낱말 뜻과 직역은 AI가 헬라어 원문 · 문법 · 사전(Abbott-Smith)만 보고 옮긴 뒤 다시 검사했습니다 (어떤 한국어 번역도 따르지 않음). [ ] 안은 우리말이 되게 덧붙인 말입니다. 이름의 괄호(익숙한 이름)는 처음 한 번만 붙입니다.
+        <br />원문 직역은 원문을 이해하도록 돕는 참고 자료이며 성경 본문이 아님.
+        <br />원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 헬라어 원문 · 문법 · 사전(Abbott-Smith)
       </div>
       {pick && <LexPop w={pick.w} lx={lex[pick.w.li]} lex={lex} onClose={() => setPick(null)} />}
     </div>
