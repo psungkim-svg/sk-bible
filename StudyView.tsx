@@ -104,7 +104,7 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
 }
 
 /* ---------- 번역 비교: 새번역(표준새번역 개정판) · BSB (인터넷 될 때만) ---------- */
-const TR_OFF = '인터넷이 연결되면 새번역 · BSB가 함께 보입니다';
+const TR_OFF = '인터넷이 연결되면 새번역 · BSB · KJV가 함께 보입니다';
 
 /** 번역 한 줄: 이름표를 첫 줄 앞에 붙여서 자리를 줄임 */
 function TrRow({ name, note, verses, texts, cp }: { name: string; note?: string; verses: number[]; texts: string[] | undefined; cp?: { data?: BibleData; book: number; chapter: number } }) {
@@ -387,17 +387,14 @@ function QaItem({ x }: { x: GQa }) {
   );
 }
 
-/* 💡 해설 탭 순서 (v2.1: 📍 이 단락의 배경을 맨 위에)
+/* 💡 해설 탭 순서 (v2.1.16: 🔗 → 📜 → 📕 → 📖 → 💬 · 📚 주석풀이 없앰 · 곧 🔗 아래에 💡 말씀 풀이)
+   옛 순서 (v2.1):
    📍 이 단락의 배경 → 📜 원문 해석 (신약만) → 📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
    다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
   void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
-  const into = useAi<IntoAi>(NS.into, key, 400, (s, ph) => askInto(data, book, chapter, verses, s, ph));
-  const card = into.val?.card;
-  const memo = into.val?.memo || [];
-  const debates = card ? realDebates(card.debates.map(d => ({ issue: d.issue, views: d.views.map(x => ({ who: x.who.map(shortWho).join(' · '), ko: x.ko, en: quotesOf([x], memo).map(q => q.quote).join(' ') })) }))) : [];
   return (
     <>
       {/* v2.1.6 🔗 관련 구절 — 해설 맨 위 접힌 칸 (사용자 요청) · 누르면 창으로 (보던 해설 그대로) */}
@@ -407,9 +404,6 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
 
       {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
-      {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
-      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} />
-
       {/* 📜 원문 해석 (신약) — 펼쳐 둠 · AI 없이 바로 · 인터넷 없이도 (v1.3.14) */}
       {hasGnt(book) && (
         <Fold title="📜 원문 해석" note="헬라어 낱말 · 누르면 사전" open>
@@ -417,32 +411,19 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
         </Fold>
       )}
 
-      {/* 📚 주석풀이 — 지금은 펼쳐 둠 (말씀 이해하기가 생기면 접음) */}
-      <Fold title="📚 주석풀이" note="주석 10가지 바탕 · 문장마다 출처" open>
-        <div className="ai-card deep ex-main cm-in">
-          {/* ⚖️ 해석이 갈리는 곳 — 있으면 맨 위 */}
-          <DebateBox debates={debates} noOrig />
-          <IntoBox st={into} />
-          {/* ❓ 궁금증 풀이 */}
-          {card && card.qa.length > 0 && (
-            <>
-              <div className="ai-sec">❓ 궁금증 풀이</div>
-              {card.qa.map((x, i) => <IntoQaItem key={i} x={x} memo={memo} />)}
-            </>
-          )}
-        </div>
-      </Fold>
-
-      {/* 💬 이 구절에 대해 묻기 */}
-      <AskMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
+      {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
+      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} />
 
       {/* 📖 번역 비교 */}
-      <Fold title="📖 번역 비교" note="개역개정 · 새번역 · BSB">
+      <Fold title="📖 번역 비교" note="새번역 · BSB · KJV">
         <div className="orig-kor">
           <TrRow name="개역개정" verses={verses} texts={kor} cp={{ data, book, chapter }} />
           <TrCompare book={book} chapter={chapter} verses={verses} />
         </div>
       </Fold>
+
+      {/* 💬 이 구절에 대해 묻기 */}
+      <AskMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
     </>
   );
 }

@@ -91,6 +91,11 @@ export function formatBuildTime(iso: string) {
 }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.16', [
+    '📚 주석풀이를 해설에서 없앰 (곧 💡 말씀 풀이로 바뀜)',
+    '📖 번역 비교에 KJV(흠정역 영어) 추가 → 개역개정 · 새번역 · BSB · KJV',
+    '해설 순서: 🔗 관련 구절 → 📜 원문 해석 → 📕 구약 인용 → 📖 번역 비교 → 💬 묻기',
+  ]],
   ['2.1.15', [
     '📜 원문 해석 아래 안내 글을 짧게: "원문 직역은 원문을 이해하도록 돕는 참고 자료이며 성경 본문이 아님." · "원문 자료: STEP Bible (Tyndale House, CC BY 4.0) · 헬라어 원문 · 문법 · 사전(Abbott-Smith)"',
   ]],
