@@ -5,7 +5,7 @@ import { copyOther, copyVerses, rangeVs } from './copyv';
 import VersePop, { PopRef } from './VersePop';
 import { parseRef } from './bible';
 import {
-  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, askPara, paraRange, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
+  askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
   XRef, xrefLabel, XREF_MB, xrefReady, xrefText,
 } from './study';
 import { PtList } from './Pt';
@@ -405,8 +405,7 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
         <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
 
-      {/* v2.1 📍 이 단락의 배경 — 맨 위 (단락 = 개역개정 소제목 범위 · 첫 절 기준) */}
-      <ParaBg data={data} book={book} chapter={chapter} verse={verses[0]} />
+      {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
       {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
       <OtQuotes data={data} book={book} chapter={chapter} verses={verses} />
@@ -608,59 +607,6 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
   );
 }
 
-/* ---------- v2.1 📍 이 단락의 배경 ----------
-   단락 하나에 하나 (같은 단락의 다른 절을 눌러도 같은 것이 바로 나옴) · 문장마다 출처 + "원문" */
-function ParaBg({ data, book, chapter, verse }: { data: BibleData; book: number; chapter: number; verse: number }) {
-  const r = paraRange(data, book, chapter, verse);
-  const st = useAi<IntoAi>(NS.para, `${book}:${chapter}:${r.v0}-${r.v1}`, 300, (s, ph) => askPara(data, book, chapter, r, s, ph));
-  const c = st.val?.card;
-  const range = r.v0 === r.v1 ? `${chapter}:${r.v0}` : `${chapter}:${r.v0}–${r.v1}`;
-  return (
-    <Fold title="📍 이 단락의 배경" note={range + (r.title ? ` · ${r.title}` : '')} open>
-      <div className="ai-card deep ex-main cm-in">
-        <div className="easy-box into-box">
-          {st.state === 'loading' && !c && (
-            <>
-              <Waiting text={st.phase || '준비 중…'} />
-              <p className="desc small muted into-wait-note">처음 여는 단락이라 30초쯤 걸립니다 · 한 번 만들면 같은 단락의 어느 절을 눌러도 바로 나옵니다</p>
-            </>
-          )}
-          {st.state === 'error' && !c && <div className="ai-err">⚠️ {st.err} <button className="link-btn" onClick={st.again}>다시 시도</button></div>}
-          {c && (
-            <MemoCtx.Provider value={st.val!.memo || []}>
-              {c.setting.length > 0 && (
-                <div className="into-sec">
-                  <div className="into-h">이 단락이 놓인 자리</div>
-                  <IntoPara ls={c.setting} />
-                </div>
-              )}
-              {c.qa.length > 0 && (
-                <div className="into-sec">
-                  <div className="into-h">그때 사정</div>
-                  {c.qa.map((w, i) => (
-                    <div key={i} className="into-why">
-                      <div className="into-q">{w.q}</div>
-                      <IntoPara ls={w.a} />
-                    </div>
-                  ))}
-                </div>
-              )}
-              {c.flow.length > 0 && (
-                <div className="into-sec">
-                  <div className="into-h">단락의 흐름</div>
-                  <ol className="into-flow">
-                    {c.flow.map((l, i) => <li key={i}><IntoPara ls={[l]} /></li>)}
-                  </ol>
-                </div>
-              )}
-              <p className="desc small src-line">{INTO_SHORT}</p>
-            </MemoCtx.Provider>
-          )}
-        </div>
-      </div>
-    </Fold>
-  );
-}
 /** ❓ 궁금증 풀이 — 질문만 보이고, 누르면 답이 펼쳐짐 */
 function IntoQaItem({ x, memo }: { x: IntoQa; memo: IntoMemo[] }) {
   const [open, setOpen] = useState(false);

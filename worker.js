@@ -1049,6 +1049,19 @@ async function handleAsk(request, env) {
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
     }
     /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
+    /* v2.1.14 📍 단락 배경 지우기 (시험 열쇠만): dry = 지우기 전에 백업용으로 읽기 (off 부터 n 개씩) · 아니면 지움 */
+    if (body.step === 'para-purge' && (await isLab(request)) && (await dbOn(env))) {
+      const pat = '*|p|[0-9]*';
+      if (body.dry) {
+        const off = Math.max(0, Number(body.off) || 0), n = Math.min(200, Math.max(1, Number(body.n) || 100));
+        const tot = await env.DB.prepare('SELECT COUNT(*) AS c FROM ai WHERE k GLOB ?').bind(pat).first();
+        const rs = await env.DB.prepare('SELECT k, v, t FROM ai WHERE k GLOB ? ORDER BY k LIMIT ? OFFSET ?').bind(pat, n, off).all();
+        return json({ total: tot?.c || 0, rows: rs.results || [] });
+      }
+      const r = await env.DB.prepare('DELETE FROM ai WHERE k GLOB ?').bind(pat).run();
+      const left = await env.DB.prepare('SELECT COUNT(*) AS c FROM ai WHERE k GLOB ?').bind(pat).first();
+      return json({ deleted: r?.meta?.changes ?? null, left: left?.c || 0 });
+    }
     if (body.step === 'lab-meta' && (await isLab(request))) {
       const out = {};
       for (const k of ['poff', 'loff', 'ppause', 'pstop', 'ln', 'lwn', 'ldone', 'qoff', 'qpos']) {
@@ -1119,6 +1132,8 @@ async function handleAsk(request, env) {
           return json({ deleted: ks });
         }
       }
+      // v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20) → 업데이트 안 한 폰이 물어도 새로 만들지 않음
+      if (ck.startsWith('p|') && (body.step === 'into-w' || body.step === 'into-c')) return json({ error: '📍 이 단락의 배경은 없앴습니다 · 앱을 업데이트해 주세요' }, 410);
       if (body.step === 'into-w') return grounded(env, request, `g2|${ck}`, () => doIntoWrite(env, body, ov), r => intoHas(r.card));
       if (body.step === 'into-c') return grounded(env, request, `g3|${ck}`, () => doIntoCheck(env, body, ov), r => intoHas(r.card) && !r.unchecked, { free: true });
       return json({ error: '잘못된 요청' }, 400);
