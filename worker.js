@@ -1049,6 +1049,19 @@ async function handleAsk(request, env) {
         return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage, tries: r.tries });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
     }
+    /* 시험 열쇠: 쓸 수 있는 구글 모델 목록 (몫이 따로인 좋은 모델 찾기) */
+    if (body.step === 'lab-models' && (await isLab(request))) {
+      try {
+        const out = []; let tok = '';
+        for (let i = 0; i < 5; i++) {
+          const r = await fetch(GEMINI_URL.replace(/models\/$/, 'models') + '?pageSize=200' + (tok ? '&pageToken=' + tok : ''), { headers: { 'x-goog-api-key': env.GEMINI_KEY } });
+          const j = await r.json();
+          for (const m of j.models || []) out.push({ n: m.name, d: m.displayName, in: m.inputTokenLimit, out: m.outputTokenLimit, g: m.supportedGenerationMethods, t: !!m.thinking });
+          tok = j.nextPageToken; if (!tok) break;
+        }
+        return json({ models: out, out_today: [...(GEMX?.s || [])] });
+      } catch (e) { return json({ error: String(e?.message || e).slice(0, 300) }, 500); }
+    }
     /* 시험 열쇠: 미리 만들기 · 직역 켜고 끄기 (poff · loff · ppause) */
     /* v2.1.14 📍 단락 배경 지우기 (시험 열쇠만): dry = 지우기 전에 백업용으로 읽기 (off 부터 n 개씩) · 아니면 지움 */
     if (body.step === 'para-purge' && (await isLab(request)) && (await dbOn(env))) {
