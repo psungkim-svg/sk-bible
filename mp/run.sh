@@ -14,6 +14,8 @@ if [ ! -d ~/_t/pilot2/outp ]; then
   curl -sSfL "$REL/mp_state.tar.xz" | tar -xJ -C ~/_t
 fi
 python3 ~/_t/restore.py
+[ "${GITHUB_EVENT_NAME:-}" = push ] && [ -s "$REPO/mp/kick" ] && MINUTES=$(tr -dc 0-9 < "$REPO/mp/kick")
+echo "이번 실행: ${MINUTES:-50}분"
 export DEADLINE=$(( $(date +%s) + ${MINUTES:-50} * 60 ))
 cd ~/_t/pilot2
 WID=he python3 -u prod.py > run_he.log 2>&1 &

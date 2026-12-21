@@ -2,6 +2,9 @@ name: "💡 말씀 풀이 자동 생산"
 on:
   schedule:
     - cron: "7 * * * *"      # 매시간 7분 (UTC) — 50분 일하고 끝냄
+  push:
+    branches: [main]
+    paths: ["mp/kick"]   # 이 파일을 바꿔 올리면 바로 한 번 실행 (숫자 = 일할 분)
   workflow_dispatch:
     inputs:
       minutes:
