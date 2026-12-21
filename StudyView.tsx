@@ -6,7 +6,7 @@ import VersePop, { PopRef } from './VersePop';
 import { parseRef } from './bible';
 import {
   askEasy, askLex, askPlain, type PlainAi, type GDebate, type GQa, type GAsk, askTerm, askInto, type IntoAi, type IntoLine, type IntoMemo, type IntoQa, INTO_SHORT, type EasyAi, easyInputs, type DeepProgress, askGrounded, cacheGet, cacheSet, getXrefs, LexAi, NS, passageLabel, TermAi, VerseAi,
-  XRef, xrefLabel, XREF_MB, xrefReady, xrefText,
+  XRef, xrefLabel, XREF_MB, xrefReady, xrefText, getMp, mpCached, type MpCard, type MpLine,
 } from './study';
 import { PtList } from './Pt';
 import { useStore } from './store';
@@ -387,7 +387,7 @@ function QaItem({ x }: { x: GQa }) {
   );
 }
 
-/* 💡 해설 탭 순서 (v2.1.16: 🔗 → 📜 → 📕 → 📖 → 💬 · 📚 주석풀이 없앰 · 곧 🔗 아래에 💡 말씀 풀이)
+/* 💡 해설 탭 순서 (v2.1.17: 🔗 → 💡 말씀 풀이 → 📜 → 📕 → 📖 → 💬 · 📚 주석풀이 없앰)
    옛 순서 (v2.1):
    📍 이 단락의 배경 → 📜 원문 해석 (신약만) → 📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
@@ -401,6 +401,9 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
       <Fold title="🔗 관련 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
         <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
+
+      {/* v2.1.17 💡 말씀 풀이 — 미리 만든 카드가 있는 신약 절만 (한 절을 골랐을 때) · 펼쳐 둠 */}
+      {book >= 39 && verses.length === 1 && <MalsseumPuli book={book} chapter={chapter} verse={verses[0]} />}
 
       {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
@@ -425,6 +428,59 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
       {/* 💬 이 구절에 대해 묻기 */}
       <AskMore data={data} book={book} chapter={chapter} verses={verses} vkey={key} />
     </>
+  );
+}
+
+/* ---------- v2.1.17 💡 말씀 풀이 ----------
+   핵심 요약 → 토막으로 읽기 (직역 → 쉬운 풀이 → 의미) → 당시 배경 → 앞뒤 흐름 → ⚠ 해석·번역이 갈리는 곳
+   문장마다 "근거" 를 누르면 그 문장이 나온 자료(주석·사전·번역)의 원문 */
+function useMp(book: number, chapter: number, verse: number) {
+  const [card, setCard] = useState<MpCard | undefined>(() => mpCached(book, chapter)?.[verse]);
+  useEffect(() => {
+    let live = true;
+    setCard(mpCached(book, chapter)?.[verse]);
+    getMp(book, chapter).then(v => { if (live) setCard(v[verse]); });
+    return () => { live = false; };
+  }, [book, chapter, verse]);
+  return card;
+}
+function MpSent({ x, cls }: { x: MpLine; cls?: string }) {
+  const [open, setOpen] = useState(false);
+  const has = !!x.s?.length;
+  return (
+    <div className={'mp-s ' + (cls || '')}>
+      {x.t}{has && <button className={'mp-src-btn' + (open ? ' on' : '')} onClick={() => setOpen(o => !o)} aria-label="이 문장의 근거 보기">근거</button>}
+      {open && has && <div className="mp-src">{x.s!.map((s, i) => <p key={i}><b>{s.n}</b> <span lang="en">{s.q}</span></p>)}</div>}
+    </div>
+  );
+}
+function MalsseumPuli({ book, chapter, verse }: { book: number; chapter: number; verse: number }) {
+  const c = useMp(book, chapter, verse);
+  if (!c || !(c.parts?.length || c.sum?.length)) return null;
+  const deb = (c.deb || []).filter(d => d.views?.length >= 2);
+  return (
+    <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만" open>
+      <div className="mp">
+        {!!c.sum?.length && <><div className="mp-h">핵심 요약</div>{c.sum.map((x, i) => <MpSent key={i} x={x} />)}</>}
+        {!!c.parts?.length && <div className="mp-h">토막으로 읽기</div>}
+        {c.parts.map((p, i) => (
+          <div className="mp-part" key={i}>
+            <div className="mp-lit"><b>직역</b> {p.lit}</div>
+            <div className="mp-easy"><b>쉬운 풀이</b> {p.easy}{p.warn && deb.length > 0 && <span className="mp-warn"> ⚠ 아래 참고</span>}</div>
+            {(p.mean || []).map((x, j) => <div className="mp-mean" key={j}><b>의미</b> <MpSent x={x} /></div>)}
+          </div>
+        ))}
+        {!!c.bg?.length && <><div className="mp-h">당시 배경</div>{c.bg.map((x, i) => <MpSent key={i} x={x} />)}</>}
+        {!!c.flow?.length && <><div className="mp-h">앞뒤 흐름</div>{c.flow.map((x, i) => <MpSent key={i} x={x} />)}</>}
+        {deb.length > 0 && (
+          <div className="mp-deb">
+            <div className="mp-h warn">⚠ 해석·번역이 갈리는 곳</div>
+            {deb.map((d, i) => <div key={i} className="mp-deb-1"><div className="mp-issue">{d.issue}</div>{d.views.map((x, j) => <MpSent key={j} x={x} cls="mp-view" />)}</div>)}
+          </div>
+        )}
+        <div className="mp-foot">주석·사전·번역 자료를 바탕으로 AI가 쓰고, 한 문장씩 근거를 검사해 통과한 것만 보입니다. 성경 본문이 아닌 참고 풀이입니다.</div>
+      </div>
+    </Fold>
   );
 }
 

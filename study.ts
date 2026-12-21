@@ -771,3 +771,24 @@ export async function askPara(data: BibleData, book: number, chapter: number, r:
   if (!intoHas(c)) throw new Error('배경을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요');
   return { card: c.card, memo: c.memo || [] };
 }
+
+/* ---------- v2.1.17 💡 말씀 풀이 (미리 만든 카드 · 장 단위로 한 번에 받음 · 인터넷 없을 때는 저장해 둔 것) ---------- */
+export interface MpSrc { n: string; q: string }
+export interface MpLine { t: string; s?: MpSrc[] }
+export interface MpPart { lit: string; easy: string; warn?: boolean; mean?: MpLine[] }
+export interface MpCard { sum?: MpLine[]; parts: MpPart[]; bg?: MpLine[]; flow?: MpLine[]; deb?: { issue: string; views: MpLine[] }[]; m?: string; d?: string; n?: number[] }
+const NS_MP = 'sk-ai-mp-v1';
+const mpMem = new Map<string, { at: number; p: Promise<Record<number, MpCard>> }>();
+export function mpCached(book: number, chapter: number): Record<number, MpCard> | undefined {
+  return cacheGet<Record<number, MpCard>>(NS_MP, `${book}.${chapter}`);
+}
+export function getMp(book: number, chapter: number): Promise<Record<number, MpCard>> {
+  const k = `${book}.${chapter}`;
+  const hit = mpMem.get(k);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.p;
+  const p = ask<{ v: Record<number, MpCard> }>({ step: 'mp-get', q: 'x', b: book, c: chapter })
+    .then(r => { const v = r.v || {}; cacheSet(NS_MP, k, v, 400); return v; })
+    .catch(() => { mpMem.delete(k); return mpCached(book, chapter) || {}; });
+  mpMem.set(k, { at: Date.now(), p });
+  return p;
+}
