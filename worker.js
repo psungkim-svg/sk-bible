@@ -1044,7 +1044,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 프롬프트 + 입력 → AI 답(JSON) 그대로 (낱말 뜻 검사 · 사전 번역용) */
     if (body.step === 'lab-raw' && (await isLab(request))) {
       try {
-        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^gemini-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 3);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
+        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^(gemini|gemma)-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 3);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
         const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 200000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS, stream: !!body.stream });
         return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage, tries: r.tries });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
@@ -1113,7 +1113,8 @@ async function handleAsk(request, env) {
         const b = Number(body.b), c = Number(body.c), d = await litChapData(env, b, c);
         if (!d) return json({ error: 'no data' }, 404);
         const vs = (Array.isArray(body.vs) ? body.vs : [1]).map(Number).filter(v => v >= 1 && v <= d.v.length).slice(0, 12);
-        const res = await litChunk(env, d, c, vs);
+        const force = Array.isArray(body.models) ? body.models.filter(m => /^gemini-[\w.-]+$/.test(m)).slice(0, 2) : null;
+        const res = await litChunk(env, d, c, vs, force);
         if (body.save && (await dbOn(env))) for (const v of vs) if (res[v]) await sharedPut(env, litKey(b, c, v), res[v]);
         return json({ res });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
@@ -2563,8 +2564,8 @@ async function litWriters(env) {
   }
   return out;
 }
-async function litWriteLLM(env, input) {
-  const models = await litWriters(env);
+async function litWriteLLM(env, input, force) {
+  const models = force && force.length ? force : await litWriters(env);   // v2.1.16 force = 시험(lit-try)에서만 모델 지정
   if (!models.length) throw new Error('좋은 모델이 오늘은 모두 쉼 → 내일');
   const w = await litLLM(env, LIT_W_PROMPT, input, { max_tokens: 30000, effort: 'medium', models, stream: true, haltOn: /gemini 524|timed? ?out|aborted/i });
   await lwAdd(env, w.model);
@@ -2757,9 +2758,9 @@ async function litOnce(env, d, b, c, vs0, why = {}) {
   return { ok, bad, model: w.model, vs };
 }
 /** 몇 절을 쓰고 검사 → { 절: {lit, notes, m} } (시험 경로 lit-try 용 · 틀린 절은 곧바로 한 번 더) */
-async function litChunk(env, d, c, vs) {
+async function litChunk(env, d, c, vs, force) {
   const input = litInput(d, c, vs);
-  const w = await litWriteLLM(env, input);
+  const w = await litWriteLLM(env, input, force);
   let res = litParse(w.out, d, vs);
   let ck = await litCheck(env, d, c, res);
   const redo = Object.keys(res).map(Number).filter(v => ck.bad.has(`${v}L`) || res[v].gate);
@@ -2770,7 +2771,7 @@ async function litChunk(env, d, c, vs) {
   if (again.length) {
     const why = redo.map(v => res[v].gate ? `${c}:${v} 앞의 직역의 문제: ${res[v].gate}` : `${c}:${v} 앞의 직역 "${res[v].lit}" 의 문제: ${ck.bad.get(`${v}L`)}`).join('\n');
     try {
-      const w2 = await litWriteLLM(env, `${litInput(d, c, again)}${why ? `\n\n(주의: 아래 문제를 고쳐서 다시 옮기세요)\n${why}` : ''}`);
+      const w2 = await litWriteLLM(env, `${litInput(d, c, again)}${why ? `\n\n(주의: 아래 문제를 고쳐서 다시 옮기세요)\n${why}` : ''}`, force);
       const r2 = litParse(w2.out, d, again);
       const ck2 = await litCheck(env, d, c, r2);
       drop(r2, ck2.bad);
