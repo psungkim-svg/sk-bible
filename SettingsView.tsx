@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ToolIcons from './ToolIcons';
 import { cacheCount } from './aicache';
-import { APP_VERSION, applyUpdate, BUILD_TIME, CHANGELOG, fetchLatest, formatBuildTime } from './pwa';
+import { APP_VERSION, applyUpdate, BUILD_TIME, CHANGELOG, fetchLatest, formatBuildTime, INSTALLED_AT } from './pwa';
 import { DEFAULT_SETTINGS, exportBackup, importBackup, setSettings, Settings, useStore } from './store';
 import { toast } from './utils';
 
@@ -232,7 +232,8 @@ export default function SettingsView({ active }: { active: boolean }) {
           <h3>버전</h3>
           <div className="ver-box">
             <div className="ver-now">SK-성경 <b>v{APP_VERSION}</b></div>
-            <div className="muted">업데이트: {formatBuildTime(BUILD_TIME)}</div>
+            <div className="muted">업데이트한 때: {formatBuildTime(BUILD_TIME)}</div>
+            {INSTALLED_AT && <div className="muted">이 폰에 업데이트된 때: {formatBuildTime(INSTALLED_AT)}</div>}
             <div className="ver-state">
               {latest === 'checking' && <span className="muted">최신 버전 확인 중…</span>}
               {latest === 'offline' && <span className="muted">인터넷에 연결되면 최신 버전을 확인합니다</span>}

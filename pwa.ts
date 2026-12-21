@@ -83,14 +83,33 @@ export async function applyUpdate() {
   setTimeout(() => location.reload(), 4000);
 }
 
+// 시각은 언제나 미국 동부 시간(필라델피아)으로 — 폰이 어느 나라에 있든 같게 (v2.1.18)
 export function formatBuildTime(iso: string) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  try {
+    const p: Record<string, string> = {};
+    for (const x of new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d)) p[x.type] = x.value;
+    const wd = ({ Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' } as Record<string, string>)[p.weekday] || '';
+    const h = Number(p.hour) % 24;
+    return `${p.year}년 ${p.month}월 ${p.day}일 (${wd}) ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${p.minute} (미국 동부)`;
+  } catch {
+    return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  }
 }
 
+// 이 폰에 새 버전이 처음 열린(업데이트가 끝난) 시각 — 버전이 바뀔 때마다 새로 기록
+export const INSTALLED_AT: string = (() => {
+  try {
+    if (localStorage.getItem('sk-ver-bt') !== BUILD_TIME) { localStorage.setItem('sk-ver-bt', BUILD_TIME); localStorage.setItem('sk-ver-at', new Date().toISOString()); }
+    return localStorage.getItem('sk-ver-at') || '';
+  } catch { return ''; }
+})();
+
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.18', [
+    '설정 › 버전: 업데이트한 날짜·시간을 미국 동부 시간(필라델피아)으로 표시 · 이 폰에 업데이트가 끝난 시각도 함께 표시',
+  ]],
   ['2.1.17', [
     '💡 말씀 풀이 시작 (신약 · 🔗 관련 구절 바로 아래, 펼쳐 둠): 핵심 요약 → 토막으로 읽기 (직역 → 쉬운 풀이 → 의미) → 당시 배경 → 앞뒤 흐름 → ⚠ 해석·번역이 갈리는 곳',
     '문장마다 [근거] 를 누르면 그 문장이 나온 자료(옛 주석 · 사전 · 번역) 원문이 보임 · 검사를 통과한 문장만 보임',
