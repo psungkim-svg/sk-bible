@@ -603,6 +603,7 @@ async function doPlain(env, body) {
    · 검사: 문장이 붙은 근거와 맞는지 한 번 더 (근거없음 · 틀림 · 막연함 · 적용)
    ================================================================ */
 // v1.3.10: 구글 Gemini 무료 키(GEMINI_KEY)가 있으면 먼저 씀 (모델마다 하루 횟수가 따로 · 다 쓰면 다음 것 → 마지막은 Cloudflare AI)
+const CF_MODELS_LAB = ['@cf/openai/gpt-oss-120b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/meta/llama-4-scout-17b-16e-instruct'];
 const INTO_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', '@cf/openai/gpt-oss-120b'];
 const INTO_CMODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', '@cf/openai/gpt-oss-120b'];
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -1043,7 +1044,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 프롬프트 + 입력 → AI 답(JSON) 그대로 (낱말 뜻 검사 · 사전 번역용) */
     if (body.step === 'lab-raw' && (await isLab(request))) {
       try {
-        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^gemini-/.test(m)).slice(0, 3);
+        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^gemini-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 3);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
         const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 200000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS, stream: !!body.stream });
         return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage, tries: r.tries });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
