@@ -1,0 +1,66 @@
+name: "💡 말씀 풀이 자동 생산"
+on:
+  schedule:
+    - cron: "7 * * * *"      # 매시간 7분 (UTC) — 50분 일하고 끝냄
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "일할 시간(분)"
+        default: "50"
+concurrency:
+  group: mp
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            mp
+            nkrv.json
+            gnt.json.gz
+            tr-new-5.json
+            tr-new-6.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 이어서 할 상태 받기
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/_t/pilot2/ing
+            ~/_t/pilot2/outp
+            ~/_t/pilot2/prod
+            ~/_t/pilot2/cache
+            ~/_t/pilot2/he_all.log
+            ~/_t/pilot2/glm_all.log
+            ~/_t/pilot2/judge_all.log
+            ~/_t/arch/mp
+          key: mp-state-${{ github.run_id }}
+          restore-keys: mp-state-
+      - name: 일하기 (쓰기 2 · 검사 1)
+        env:
+          LAB_KEY: ${{ secrets.LAB_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          MINUTES: ${{ github.event.inputs.minutes || '50' }}
+        run: bash mp/run.sh
+      - name: 상태 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/_t/pilot2/ing
+            ~/_t/pilot2/outp
+            ~/_t/pilot2/prod
+            ~/_t/pilot2/cache
+            ~/_t/pilot2/he_all.log
+            ~/_t/pilot2/glm_all.log
+            ~/_t/pilot2/judge_all.log
+            ~/_t/arch/mp
+          key: mp-state-${{ github.run_id }}
