@@ -611,12 +611,14 @@ const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
    — 한 번에 끝까지 기다리면 약 125초에 구글 쪽 연결이 끊김(524) · 긴 직역(한 장 통째로)을 쓰려고 */
 async function geminiRun(env, model, system, user, maxOut, level, stream = false) {
   const gen = { temperature: 0.3, maxOutputTokens: maxOut, responseMimeType: 'application/json' };
-  if (level) gen.thinkingConfig = stream ? { thinkingLevel: level, includeThoughts: true } : { thinkingLevel: level };
+  const gemma = /^gemma-/.test(model);   // v2.1.17 Gemma (구글 무료 · 한도 큼): 시스템 지시를 따로 못 받으므로 본문 앞에 붙임 · 생각 설정 없음
+  if (level && !gemma) gen.thinkingConfig = stream ? { thinkingLevel: level, includeThoughts: true } : { thinkingLevel: level };
+  if (gemma) { user = system + '\n\n' + user; system = ''; }
   if (CRONP) CRONP.sub++;
   const r = await fetch(GEMINI_URL + model + (stream ? ':streamGenerateContent?alt=sse' : ':generateContent'), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gen }),
+    body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gen }),
     signal: AbortSignal.timeout(stream ? 600000 : 170000),
   });
   if (stream && r.ok && r.body) return geminiSse(r);
@@ -751,7 +753,7 @@ async function intoLLM(env, system, user, opt = {}) {
   let lastErr = new Error('AI를 사용할 수 없습니다');
   const mt = opt.max_tokens || 12000;
   for (const model of opt.models || INTO_MODELS) {
-    if (/^gemini-/.test(model)) {   // 구글: 횟수 초과·오류면 조용히 다음 모델로 (Cloudflare 한도와 무관)
+    if (/^(gemini|gemma)-/.test(model)) {   // 구글: 횟수 초과·오류면 조용히 다음 모델로 (Cloudflare 한도와 무관)
       if (!env.GEMINI_KEY) { tries.push({ model, err: 'GEMINI_KEY 없음' }); continue; }
       if (gemOut(model)) { tries.push({ model, err: '오늘 한도 다 씀' }); continue; }
       const sys = system.replace(/^Reasoning: \w+\n/, '');
@@ -1027,6 +1029,44 @@ async function handleAsk(request, env) {
     /* ---- v1.3.8 📜 말씀 속으로 (작성 → 검사) · 단계마다 D1에 저장해 모두가 같이 씀 ---- */
     /* ---- v1.3.15 📜 직역 · 원문 설명 (미리 만든 것만 읽음) · 시험 열쇠로 바로 만들어 보기 ---- */
     if (body.step === 'lit-chap') return litChap(env, body);
+    /* ---- v2.1.17 💡 말씀 풀이: 미리 만든 카드 (좋은 AI → 프로그램 검사 → 가벼운 AI 검사 통과 문장만) · 누구나 읽음 · 넣기/빼기는 시험 열쇠 ---- */
+    if (body.step === 'mp-get') {
+      const b = Number(body.b), c = Number(body.c);
+      if (!(b >= 39 && b <= 65 && c >= 1 && c <= 150) || !(await dbOn(env))) return json({ v: {} });
+      try {
+        const r = await env.DB.prepare('SELECT k, v FROM ai WHERE k >= ? AND k < ?').bind(`${MP_P}${b}.${c}.`, `${MP_P}${b}.${c}/`).all();
+        const v = {};
+        for (const x of r.results || []) { const card = JSON.parse(x.v); if (!card.hide) v[Number(String(x.k).split('.').pop())] = card; }
+        return json({ v });
+      } catch { return json({ v: {} }); }
+    }
+    if ((body.step === 'mp-put' || body.step === 'mp-hide') && (await isLab(request)) && (await dbOn(env))) {
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 10);
+      let n = 0;
+      for (const it of items) {
+        const b = Number(it?.b), c = Number(it?.c), v = Number(it?.v);
+        if (!(b >= 39 && b <= 65 && c >= 1 && v >= 1 && v <= 200)) continue;
+        if (body.step === 'mp-put') {
+          const card = it.card;
+          if (!card || typeof card !== 'object' || !Array.isArray(card.parts)) continue;
+          const txt = JSON.stringify(card);
+          if (txt.length > 60000) continue;
+          await sharedPut(env, mpKey(b, c, v), card); n++;
+        } else {
+          const old = await sharedGet(env, mpKey(b, c, v));
+          if (!old) continue;
+          if (it.all) old.hide = it.all === 'show' ? undefined : 1;   // 절 전체 빼기 / 되돌리기
+          if (typeof it.t === 'string' && it.t) {   // 문장 하나 빼기 (그 문장 글자로 찾음)
+            const drop = a => (a || []).filter(x => x.t !== it.t);
+            old.sum = drop(old.sum); old.bg = drop(old.bg); old.flow = drop(old.flow);
+            old.parts = (old.parts || []).filter(p => p.easy !== it.t).map(p => ({ ...p, mean: drop(p.mean) }));
+            old.deb = (old.deb || []).map(d => ({ ...d, views: drop(d.views) })).filter(d => d.views.length >= 2);
+          }
+          await sharedPut(env, mpKey(b, c, v), old); n++;
+        }
+      }
+      return json({ ok: true, n });
+    }
     /* ---- v1.3.16 📖 사전 풀이 한국어 번역 (Abbott-Smith) · 시험 열쇠로 만들고 넣음 · 누구나 읽음 ---- */
     if (body.step === 'defko') {
       const sn = String(body.s || '').trim();
@@ -2536,6 +2576,8 @@ const LIT_MAX_PAUSE = 450; // v1.3.17 ⑦ 해설 미리 만들기가 쉬는 날�
    - hydrogen 은 폰에서 해설을 바로 만들 때도 쓰므로 직역에는 하루 LIT_W_CAP 까지만
    - 좋은 모델이 모두 안 되면 가벼운 모델로 대신 쓰지 않고 다음 차례를 기다림 */
 // v2.1.3 gemini-3.5-flash 를 다섯째로 더함 (12/18 마태복음 7:1-24 24절 시험 통과 89초 · 품질 같은 급) · 맨 뒤 = 다른 넷을 다 쓴 뒤에만 씀
+const MP_P = 'mp1|';   // v2.1.17 💡 말씀 풀이 (CACHE_VER 와 상관없이 그대로 둠)
+const mpKey = (b, c, v) => `${MP_P}${b}.${c}.${String(v).padStart(3, '0')}`;
 const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen', 'gemini-3.5-flash'];
 const LIT_W_CAP = { 'gemini-4-hydrogen': 12 };
 /* v2.0.5 모델마다 한 번에 쓰는 절 수 (실제로 시험해서 된 만큼만)
