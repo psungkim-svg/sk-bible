@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { applyUpdate, subscribeUpdate, updateReady, updateVersion } from './pwa';
+import { applyUpdate, BUILD_TIME, formatBuildTime, markUpdatedSeen, subscribeUpdate, updatedNotice, updateReady, updateVersion } from './pwa';
 import { BibleData, loadBible } from './bible';
 import { BOOKS } from './books';
 import BookmarksView from './BookmarksView';
@@ -121,6 +121,7 @@ export default function App() {
       </nav>
 
       <UpdateBar />
+      <UpdatedNotice />
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </div>
   );
@@ -139,6 +140,32 @@ function UpdateBar() {
         {busy ? '업데이트 중…' : <>🆕 새 버전{ver ? ` v${ver}` : ''}이 있습니다 · <b>눌러서 업데이트</b></>}
       </button>
       {!busy && <button className="update-x" onClick={() => setHide(true)} aria-label="나중에">✕</button>}
+    </div>
+  );
+}
+
+/** v2.1.19 업데이트가 끝난 뒤 처음 열면 첫 화면에 한 번: 버전 · 업데이트한 날짜와 시간(미국 동부) · 바뀐 점 */
+function UpdatedNotice() {
+  const [n] = useState(() => updatedNotice());
+  const [open, setOpen] = useState(!!n);
+  useEffect(() => { if (n) markUpdatedSeen(); }, [n]);   // 한 번 보여 주면 다음엔 안 나옴
+  if (!n || !open) return null;
+  return (
+    <div className="upd-done-bg" onClick={() => setOpen(false)}>
+      <div className="upd-done" role="dialog" aria-label="업데이트 완료" onClick={e => e.stopPropagation()}>
+        <div className="upd-done-h">✅ 업데이트가 끝났습니다</div>
+        <div className="upd-done-v">SK-성경 <b>v{n.version}</b></div>
+        <div className="upd-done-t">{formatBuildTime(BUILD_TIME)}</div>
+        {n.items.length > 0 && (
+          <div className="upd-done-list">
+            <div className="upd-done-s">바뀐 점</div>
+            {n.items.map(([v, items]) => (
+              <div key={v}>{n.items.length > 1 && <div className="upd-done-vv">v{v}</div>}<ul>{items.map(t => <li key={t}>{t}</li>)}</ul></div>
+            ))}
+          </div>
+        )}
+        <button className="upd-done-ok" onClick={() => setOpen(false)}>확인</button>
+      </div>
     </div>
   );
 }

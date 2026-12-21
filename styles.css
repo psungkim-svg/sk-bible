@@ -1178,3 +1178,16 @@ button.sum-h { width: 100%; padding: 0; background: none; border: 0; text-align:
 .mp-issue { font-weight: 700; margin-top: 6px; }
 .mp-view { padding-left: 10px; }
 .mp-foot { font-size: .7em; color: var(--muted); margin-top: 12px; line-height: 1.5; }
+
+/* v2.1.19 업데이트 완료 안내 (첫 화면 · 한 번) */
+.upd-done-bg { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.upd-done { background: var(--card); color: var(--text); border-radius: 16px; padding: 18px 18px 14px; width: 100%; max-width: 420px; max-height: 80vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,.35); border-top: 4px solid #FFCB05; }
+.upd-done-h { font-size: 1.15em; font-weight: 700; margin-bottom: 6px; }
+.upd-done-v { font-size: 1.05em; }
+.upd-done-t { opacity: .75; font-size: .92em; margin-top: 2px; }
+.upd-done-list { margin-top: 12px; font-size: .95em; line-height: 1.5; }
+.upd-done-s { font-weight: 700; margin-bottom: 2px; }
+.upd-done-vv { font-weight: 700; opacity: .8; margin-top: 6px; }
+.upd-done-list ul { margin: 2px 0 0; padding-left: 1.2em; }
+.upd-done-list li { margin: 3px 0; }
+.upd-done-ok { display: block; width: 100%; margin-top: 14px; padding: 11px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 1em; font-weight: 700; }

@@ -99,14 +99,36 @@ export function formatBuildTime(iso: string) {
 }
 
 // 이 폰에 새 버전이 처음 열린(업데이트가 끝난) 시각 — 버전이 바뀔 때마다 새로 기록
+// v2.1.19: 업데이트 뒤 처음 열면 첫 화면에 "업데이트 완료" 안내 (한 번만) · 처음 설치한 사람에게는 안 보임
+let prevVer: string | null = null;
+let showUpdated = false;
 export const INSTALLED_AT: string = (() => {
   try {
-    if (localStorage.getItem('sk-ver-bt') !== BUILD_TIME) { localStorage.setItem('sk-ver-bt', BUILD_TIME); localStorage.setItem('sk-ver-at', new Date().toISOString()); }
+    const prevBt = localStorage.getItem('sk-ver-bt');
+    prevVer = localStorage.getItem('sk-ver-v');
+    const hadData = prevBt !== null || localStorage.getItem('sk-bible-v1') !== null;
+    if (prevBt !== BUILD_TIME) {
+      localStorage.setItem('sk-ver-bt', BUILD_TIME); localStorage.setItem('sk-ver-v', APP_VERSION); localStorage.setItem('sk-ver-at', new Date().toISOString());
+      if (hadData && localStorage.getItem('sk-ver-seen') !== BUILD_TIME) showUpdated = true;
+    }
+    if (!hadData) localStorage.setItem('sk-ver-seen', BUILD_TIME);
     return localStorage.getItem('sk-ver-at') || '';
   } catch { return ''; }
 })();
+/** 첫 화면 안내에 보여 줄 것: 지금 버전 + 지난번 버전 뒤로 바뀐 점 (최대 3개 버전) · 없으면 null */
+export function updatedNotice(): { version: string; items: [string, string[]][] } | null {
+  if (!showUpdated) return null;
+  const i = CHANGELOG.findIndex(([v]) => v === APP_VERSION);
+  const j = prevVer ? CHANGELOG.findIndex(([v]) => v === prevVer) : -1;
+  const end = j > i ? Math.min(j, i + 3) : i + 1;
+  return { version: APP_VERSION, items: i >= 0 ? CHANGELOG.slice(i, end) : [] };
+}
+export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.19', [
+    '앱을 업데이트한 뒤 처음 열면 첫 화면에 "업데이트 완료" 안내 (버전 · 업데이트한 날짜와 시간 · 바뀐 점)를 한 번 보여 줌',
+  ]],
   ['2.1.18', [
     '설정 › 버전: 업데이트한 날짜·시간을 미국 동부 시간(필라델피아)으로 표시 · 이 폰에 업데이트가 끝난 시각도 함께 표시',
   ]],
