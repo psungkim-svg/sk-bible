@@ -2578,7 +2578,7 @@ const LIT_MAX_PAUSE = 450; // v1.3.17 ⑦ 해설 미리 만들기가 쉬는 날�
 // v2.1.3 gemini-3.5-flash 를 다섯째로 더함 (12/18 마태복음 7:1-24 24절 시험 통과 89초 · 품질 같은 급) · 맨 뒤 = 다른 넷을 다 쓴 뒤에만 씀
 const MP_P = 'mp1|';   // v2.1.17 💡 말씀 풀이 (CACHE_VER 와 상관없이 그대로 둠)
 const mpKey = (b, c, v) => `${MP_P}${b}.${c}.${String(v).padStart(3, '0')}`;
-const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen', 'gemini-3.5-flash', 'gemini-4-helium'];
+const LIT_W_MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen', 'gemini-3.5-flash'];   // 12/21 헬륨은 💡 말씀 풀이 몫으로 돌림 (직역이 💡보다 약 2,000절 앞서 있음)
 // v2.1.17 4-helium: 갈 2:17-21 · 눅 1:1-4 시험에서 지금 직역과 같은 수준 → 맨 끝(다른 모델이 모두 쉴 때만) · 하루 20번까지 (나머지는 💡 말씀 풀이 몫)
 const LIT_W_CAP = { 'gemini-4-hydrogen': 12, 'gemini-4-helium': 20 };
 /* v2.0.5 모델마다 한 번에 쓰는 절 수 (실제로 시험해서 된 만큼만)
