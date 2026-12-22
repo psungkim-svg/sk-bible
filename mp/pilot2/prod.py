@@ -7,7 +7,7 @@ from ext import lab   # groq:/or: 는 직접, 나머지는 서버 경유 구글
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-helium').split(',')
+GOOD = os.environ.get('GOOD', 'gemini-4-helium').split(',')   # 12/22 gemini-helium 은 엄격 검사관 몫으로 남김 (쓰기가 쓰면 검사가 막힘)
 LIGHT = ['gemma-4-31b-it', 'gemini-helium', 'or:google/gemma-4-31b-it:free']
 SECOND = ['groq:qwen/qwen3.8-27b']   # 12/21 두 번째 검사관: 엄격 검사 + 이것 둘 다 통과해야 ok
 WID = os.environ.get('WID', 'he')   # 12/21 심은 틀린 문장 시험: flash-lite 는 미묘한 덧붙임을 놓침 → 엄격한 검사관만
