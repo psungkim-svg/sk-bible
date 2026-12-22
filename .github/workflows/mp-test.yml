@@ -1,0 +1,47 @@
+name: "💡 시험"
+on:
+  push:
+    branches: [mp-test]
+concurrency:
+  group: mp-test
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            mp
+            nkrv.json
+            gnt.json.gz
+            tr-new-5.json
+            tr-new-6.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 생산 상태 읽기 (저장은 안 함)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/_t/pilot2/ing
+            ~/_t/pilot2/outp
+            ~/_t/pilot2/prod
+            ~/_t/pilot2/cache
+            ~/_t/pilot2/he_all.log
+            ~/_t/pilot2/glm_all.log
+            ~/_t/pilot2/judge_all.log
+            ~/_t/arch/mp
+          key: mp-state-test-${{ github.run_id }}
+          restore-keys: mp-state-
+      - name: 시험
+        env:
+          LAB_KEY: ${{ secrets.LAB_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          STEPS: judge
+          JUDGES: qwen(지금),S-기본A,S-끔A,S-기본B,S-끔B
+        run: bash mp/test/run.sh
