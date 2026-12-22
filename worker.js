@@ -609,11 +609,12 @@ const INTO_CMODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', '@cf/ope
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 /* v2.0.0 stream: 답을 조금씩 흘려받음 (생각 요약도 함께 받아 연결이 쉬지 않게)
    — 한 번에 끝까지 기다리면 약 125초에 구글 쪽 연결이 끊김(524) · 긴 직역(한 장 통째로)을 쓰려고 */
-async function geminiRun(env, model, system, user, maxOut, level, stream = false) {
+async function geminiRun(env, model, system, user, maxOut, level, stream = false, gthink = '') {   // gthink: 시험 열쇠에서만 · Gemma 생각 켜기(high)/끄기(minimal)
   const gen = { temperature: 0.3, maxOutputTokens: maxOut, responseMimeType: 'application/json' };
   const gemma = /^gemma-/.test(model);   // v2.1.17 Gemma (구글 무료 · 한도 큼): 시스템 지시를 따로 못 받으므로 본문 앞에 붙임 · 생각 설정 없음
   if (level && !gemma) gen.thinkingConfig = stream ? { thinkingLevel: level, includeThoughts: true } : { thinkingLevel: level };
   if (gemma) { user = system + '\n\n' + user; system = ''; }
+  if (gemma && gthink) gen.thinkingConfig = { thinkingLevel: gthink };
   if (CRONP) CRONP.sub++;
   const r = await fetch(GEMINI_URL + model + (stream ? ':streamGenerateContent?alt=sse' : ':generateContent'), {
     method: 'POST',
@@ -761,7 +762,7 @@ async function intoLLM(env, system, user, opt = {}) {
       for (const level of [lv, null]) {
         const t1 = Date.now();
         try {
-          const { txt, usage } = await geminiRun(env, model, sys, user, Math.max(mt, 8000), level, !!opt.stream);
+          const { txt, usage } = await geminiRun(env, model, sys, user, Math.max(mt, 8000), level, !!opt.stream, opt.gthink || '');
           if (!opt.nocount) await gemAdd(env, 1);   // v2.0.0 직역은 따로 셈 (lq) → 해설 미리 만들기 몫(gq)을 줄이지 않음
           const out = parseJson(txt);
           tries.push({ model, ms: Date.now() - t1, ok: !!out, chars: txt.length, out_tok: usage.completion_tokens, think_tok: usage.thoughts_tokens, finish: usage.finish, args: level ? 'thinking:' + level : 'plain' });
@@ -1085,7 +1086,7 @@ async function handleAsk(request, env) {
     if (body.step === 'lab-raw' && (await isLab(request))) {
       try {
         const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^(gemini|gemma)-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 3);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
-        const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 200000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS, stream: !!body.stream });
+        const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 200000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS, stream: !!body.stream, gthink: ['minimal', 'high'].includes(body.gthink) ? body.gthink : '' });
         return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage, tries: r.tries });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
     }
