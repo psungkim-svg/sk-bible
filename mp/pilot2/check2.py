@@ -21,7 +21,13 @@ def kind_rule(s, meta, sec):
     ks = {meta['check'].get(str(x.get('s')), {}).get('kind') for x in s.get('src') or []}
     return [] if ks & STRONG else ['근거가 번역·UTN·UST·Tyndale 뿐 (옛 주석·사전·본문 필요)']
 
-NEG = re.compile(r'아니|아닙|아님|않|없|못|말라|마라')
+# 12/22 금지 명령 '~지 마십시오/마세요/말아라/말고…' 도 부정문으로 (전에는 맞는 쉬운 풀이를 지움). '마시다(drink)' · '아버지' · '까지' 는 안 걸리게
+NEG = re.compile(
+    r'아니|아닙|아님|않|없|못|말라|마라|말아'
+    r'|(?<![까버])지(?:도|는|를|만)?\s?(?:마십|마세|마시[오옵고며라기길]|마소서|마옵|맙시|말자|말고|말며|말기|말지|말도록|말게|말\s?것|마요|마(?![가-힣]))'
+    r'|(?:걱정|염려|두려워|근심|놀라|의심)(?:은|는|하지)?\s?(?:마십|마세|마시[오옵]|마옵|마소서|맙시|마요|말고|마(?![가-힣]))')
+NEG_MSG = '부정(아니다/않다) 이 직역과 다름'
+def neg_diff(lit, easy): return bool(NEG.search(lit or '')) != bool(NEG.search(re.sub(r'\[[^\]]*\]', ' ', easy or '')))
 def easy_check(p, meta):
     why = []
     lit, easy = p.get('lit', ''), p.get('easy', '')
@@ -35,14 +41,34 @@ def easy_check(p, meta):
             why.append(f'"{ko}" 가 직역에 없는데 [ ] 없이 들어감')
         elif ko in br and not re.search(en, q) and ko not in qtext and not re.search(lit_re, lit):
             why.append(f'[{ko}] 가 근거에 없음')
-    if bool(NEG.search(lit)) != bool(NEG.search(plain)): why.append('부정(아니다/않다) 이 직역과 다름')
+    if neg_diff(lit, easy): why.append(NEG_MSG)
     return why
+
+def _list(x): return x if isinstance(x, list) else []
+def _sent(x):   # 문장 모양 정리: 글자만 있으면 근거 없는 문장(→ 버림), 근거 목록 안의 이상한 것은 뺌
+    if not isinstance(x, dict): return {'t': x if isinstance(x, str) else '', 'src': []}
+    y = dict(x); y['src'] = [s for s in _list(x.get('src')) if isinstance(s, dict)]; y['refs'] = [r for r in _list(x.get('refs')) if isinstance(r, str)]
+    y['t'] = y.get('t') if isinstance(y.get('t'), str) else ''
+    return y
+def clean(d):
+    d = d if isinstance(d, dict) else {}
+    out = {k: [_sent(s) for s in _list(d.get(k))] for k in ('summary', 'background', 'flow')}
+    parts = []
+    for p in _list(d.get('parts')):
+        if not isinstance(p, dict): continue
+        q = dict(p); q['lit'] = q.get('lit') if isinstance(q.get('lit'), str) else ''; q['easy'] = q.get('easy') if isinstance(q.get('easy'), str) else ''
+        q['easy_src'] = [s for s in _list(p.get('easy_src')) if isinstance(s, dict)]; q['meaning'] = [_sent(s) for s in _list(p.get('meaning'))]
+        parts.append(q)
+    out['parts'] = parts
+    out['debates'] = [{'issue': str(x.get('issue', '')), 'views': [_sent(s) for s in _list(x.get('views'))]} for x in _list(d.get('debates')) if isinstance(x, dict)]
+    return out
 
 def run(k):
     meta = json.load(open(f'{P2}/' + os.environ.get('MIND', 'in') + f'/{k}.meta.json'))
-    d = json.load(open(f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.json'))['card']; res = []
+    if not meta.get('lit'): raise RuntimeError('직역이 비어 있어 검사하지 않음')
+    d = clean(json.load(open(f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.json'))['card']); res = []
     def add(sec, s, extra=None):
-        why = check_sent(s, meta, sec) + kind_rule(s, meta, sec)
+        why = ([] if s.get('t', '').strip() else ['문장 없음']) + check_sent(s, meta, sec) + kind_rule(s, meta, sec)
         res.append({'sec': sec, 't': s.get('t', ''), 'src': s.get('src', []), 'refs': s.get('refs', []), 'prog': why, **(extra or {})})
     for s in d.get('summary', []): add('요약', s)
     cover = ''
@@ -56,7 +82,9 @@ def run(k):
     for i, dbt in enumerate(d.get('debates', [])):
         for s in dbt.get('views', []): add('갈림', s, {'issue': dbt.get('issue', ''), 'di': i})
     full = norm(cover) == norm(meta['lit'])
-    json.dump({'res': res, 'cover': full}, open(f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.prog.json', 'w'), ensure_ascii=False, indent=1)
+    pj = f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.prog.json'
+    with open(pj + '.tmp', 'w') as f: json.dump({'res': res, 'cover': full}, f, ensure_ascii=False, indent=1)
+    os.replace(pj + '.tmp', pj)
     bad = [r for r in res if r['prog']]
     print(k, '문장', len(res), '버림', len(bad), '| 토막이 직역 전체를 덮음' if full else '| ⚠ 토막이 직역 전체를 덮지 않음')
     for r in bad: print('   ✗', r['sec'], '|', r['t'][:50], '|', '; '.join(r['prog'])[:220])
