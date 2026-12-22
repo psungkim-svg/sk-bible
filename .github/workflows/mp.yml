@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  actions: write      # 끝나면 다음 실행을 스스로 예약 (GitHub 정시 예약이 자주 빠져서)
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -67,3 +68,8 @@ jobs:
             ~/_t/pilot2/judge_all.log
             ~/_t/arch/mp
           key: mp-state-${{ github.run_id }}
+      - name: 다음 실행 예약 (이어달리기)
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 예약됨"
