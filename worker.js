@@ -781,9 +781,9 @@ async function intoLLM(env, system, user, opt = {}) {
       continue;
     }
     const isOss = /gpt-oss/.test(model);
-    const sys = isOss ? system : system.replace(/^Reasoning: \w+\n/, '');
+    const sys = isOss ? (/^Reasoning:/i.test(system) ? system : `Reasoning: ${opt.effort || 'low'}\n` + system) : system.replace(/^Reasoning: \w+\n/, '');
     // 새 모델은 매개변수 이름이 달라 거절할 수 있어 두 가지로 시도
-    const variants = isOss ? [{ max_tokens: mt }]
+    const variants = isOss ? [{ max_tokens: Math.max(mt, 4096) }]
       : [{ max_completion_tokens: mt, reasoning_effort: opt.effort || 'high' }, { max_tokens: mt }];
     for (const v of variants) {
       const t1 = Date.now();
@@ -1087,7 +1087,8 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 프롬프트 + 입력 → AI 답(JSON) 그대로 (낱말 뜻 검사 · 사전 번역용) */
     if (body.step === 'lab-raw' && (await isLab(request))) {
       try {
-        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^(gemini|gemma)-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 3);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
+        if (GEMX.d !== pday()) await gemLoadOut(env);
+        const models = (Array.isArray(body.models) ? body.models : LIT_MODELS).map(String).filter(m => /^(gemini|gemma)-/.test(m) || CF_MODELS_LAB.includes(m)).slice(0, 6);   // v2.1.16+ 시험 열쇠: Cloudflare 무료 AI도 시험
         const r = await intoLLM(env, clip(body.sys, 16000), clip(body.input, 200000), { max_tokens: Math.min(Number(body.max) || 12000, 30000), effort: ['low', 'medium', 'high'].includes(body.effort) ? body.effort : 'medium', models: models.length ? models : LIT_MODELS, stream: !!body.stream, gthink: ['minimal', 'high'].includes(body.gthink) ? body.gthink : '' });
         return json({ out: r.out, model: r.model, ms: r.ms, usage: r.usage, tries: r.tries });
       } catch (e) { return json({ error: String(e?.message || e).slice(0, 400), tries: e?.tries || [] }, 502); }
@@ -1095,6 +1096,7 @@ async function handleAsk(request, env) {
     /* 시험 열쇠: 쓸 수 있는 구글 모델 목록 (몫이 따로인 좋은 모델 찾기) */
     if (body.step === 'lab-models' && (await isLab(request))) {
       try {
+        if (GEMX.d !== pday()) await gemLoadOut(env);
         const out = []; let tok = '';
         for (let i = 0; i < 5; i++) {
           const r = await fetch(GEMINI_URL.replace(/models\/$/, 'models') + '?pageSize=200' + (tok ? '&pageToken=' + tok : ''), { headers: { 'x-goog-api-key': env.GEMINI_KEY } });
@@ -1991,7 +1993,7 @@ let GEMX = { d: '', s: new Set() };          // 오늘 하루 한도를 다 쓴 
 let GEMN = null;                             // 미리 만들기 중이면 횟수를 모았다가 끝날 때 한 번에 적음
 const gemOut = m => GEMX.d === pday() && GEMX.s.has(m);
 async function gemMarkOut(env, m) {
-  if (GEMX.d !== pday()) GEMX = { d: pday(), s: new Set() };
+  if (GEMX.d !== pday()) await gemLoadOut(env);
   GEMX.s.add(m);
   if (env.DB) await metaSet(env, 'gx|' + pday(), JSON.stringify([...GEMX.s]));
 }

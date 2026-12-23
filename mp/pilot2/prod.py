@@ -4,14 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.expanduser('~/_t/pilot')); sys.path.insert(0, os.path.expanduser('~/_t/pilot2'))
 os.environ['MIND'] = '.cache/ing';   # meta(자료 묶음)는 다시 만들 수 있으니 저장 제외 폴더에 (용량)
 os.environ['OUTD'] = 'outp'
-from ext import lab   # groq:/or: 는 직접, 나머지는 서버 경유 구글
+from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는 서버 경유 구글
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium').split(',')   # 12/22 gemini-helium 은 엄격 검사관 몫으로 남김 (쓰기가 쓰면 검사가 막힘)
-LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · 12/22 OpenRouter 예비 뺌 (하루 50번은 GLM 쓰기 몫)
-BACKUP = ['gemini-helium']   # gemma 가 두 번째에도 못 끝낸 묶음만, 남은 문장을 한 번에 (헬륨은 하루 몇 번뿐)
-SECOND = ['groq:qwen/qwen3.8-27b']   # 12/21 두 번째 검사관: 엄격 검사 + 이것 둘 다 통과해야 ok
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+LIGHT = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 + 31B 바쁠 때 26B
+BACKUP = ['gemini-helium', 'gemini-3.5-flash', 'gemini-3.6-flash']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
+SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b']   # 12/23 두 번째 검사관(j2): Qwen 100번 다 쓰면 GPT-OSS 120B(15/15 통과)가 이어받음
 WID = os.environ.get('WID', 'he')   # 12/21 심은 틀린 문장 시험: flash-lite 는 미묘한 덧붙임을 놓침 → 엄격한 검사관만
 MD = f'{P2}/.cache/ing'
 for d in ('ing', 'outp', 'prod', '.cache/ing'): os.makedirs(f'{P2}/{d}', exist_ok=True)
@@ -114,6 +114,7 @@ def jrun(b, c, vs, models, field, mx, chunk, par=1, tries=2, effort='low'):
             by = {int(x['i']): x for x in (out if isinstance(out, list) else []) if isinstance(x, dict) and str(x.get('i', '')).isdigit()}
             if all(n in by for n in range(1, len(part) + 1)): break
             print('  검사 실패', field, f'{len(by)}/{len(part)}', json.dumps(d, ensure_ascii=False)[:500], flush=True)
+            if d.get('error') == '오늘 한도 다 씀': break
         else: return False
         with LOCK:
             cache = {}
@@ -127,9 +128,9 @@ def jrun(b, c, vs, models, field, mx, chunk, par=1, tries=2, effort='low'):
     with ThreadPoolExecutor(par) as ex: res = list(ex.map(one, range(0, len(ents), chunk)))
     return all(res)
 def judge(b, c, vs, again=False):
-    ok2 = jrun(b, c, vs, SECOND, 'j2', 950, chunk=22)   # Groq: 한 번 출력 1000토큰 한도 → 22문장씩
-    ok1 = jrun(b, c, vs, LIGHT, 'j1', 12000, chunk=12, par=3)   # 12/22 구글: 12문장씩 3개 동시에 (15문장 ≈100초 · 125초 넘으면 끊김)
-    if not ok1 and again: ok1 = jrun(b, c, vs, BACKUP, 'j1', 12000, chunk=10**9, tries=1)
+    ok2 = jrun(b, c, vs, SECOND, 'j2', 950, chunk=16)   # Groq: Qwen(출력 950)·GPT-OSS(TPM 8000) 모두 안전한 16문장씩
+    ok1 = jrun(b, c, vs, LIGHT, 'j1', 24000, chunk=12, par=2, tries=3)   # 12/23 구글: stream 켜서 524 방지 · 12문장씩 2개 동시(503 경합 완화)
+    if not ok1 and again: ok1 = jrun(b, c, vs, BACKUP, 'j1', 24000, chunk=20, tries=2, effort='high')
     if not (ok1 and ok2): return False
     for v in vs:
         k = f'{b}_{c}_{v}'; pr = load(f'{P2}/outp/{k}.prog.json')
@@ -177,9 +178,11 @@ def write_group(b, c, vs, model):
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
     d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
+    if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
+        out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}   # 1절짜리 묶음에서 verses 감싸기 없이 바로 카드를 돌려준 경우
     if not (out and isinstance(out.get('verses'), list)):
         err = json.dumps(d, ensure_ascii=False); print('  쓰기 실패', g, model, err[:240], flush=True)
-        if ('429' in err and 'PerDay' in err) or 'per-day' in err or 'per day' in err.lower() or '오늘 한도' in err: return 'quota'
+        if ('429' in err and 'PerDay' in err) or 'per-day' in err or 'per day' in err.lower() or '오늘 한도' in err: skip_add(model); return 'quota'
         if 'JSON 아님' in err or '읽지 못' in err or out is not None: return 'fail'   # 답은 왔는데 모양이 틀림 → 이 묶음은 다음에
         return 'busy'
     got = []
@@ -194,11 +197,11 @@ def write_group(b, c, vs, model):
 def write_any(b, c, g, cl):   # 한 모델이 안 되면 바로 다음 모델로
     res = []
     for m in GOOD:
-        if m in SKIP: continue
+        if m in SKIP or is_skipped(m): SKIP.add(m); continue
         tick(); open(cl, 'w').write(WID)
         r = write_group(b, c, g, m)
         if r == 'ok': return 'ok'
-        if r == 'quota': SKIP.add(m); continue
+        if r == 'quota': SKIP.add(m); skip_add(m); continue
         res.append(r)
     if not res: return 'quota'
     return 'busy' if 'busy' in res else 'fail'
