@@ -662,6 +662,7 @@ async function geminiSse(r) {
 }
 // 시험용 열쇠의 지문(SHA-256)만 둠 · 열쇠를 아는 요청만 저장 없이 바로 돌려 보거나 설정을 바꿀 수 있음
 const INTO_LAB_HASH = '6b1c768e1690e83c7bcbedb7859ff37dcd94881ad7b8c70ad01465bfc3bec4e7';
+const INTO_LAB_HASH2 = 'c08043eb318c90dfc04b2251cf6bb09495129e15dd3f0d17b7ffb70da224ea8a';
 
 const INTO_A_PROMPT = `Reasoning: high
 당신은 어려운 성경 구절을 성도가 "아, 그래서 이런 말을 했구나" 하고 무릎을 치게 풀어 주는 성경 교사입니다.
@@ -824,7 +825,8 @@ async function isLab(request) {
   const k = clip(request.headers.get('x-sk-lab'), 80);
   if (!k) return false;
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
-  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') === INTO_LAB_HASH;
+  const hex = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return hex === INTO_LAB_HASH || hex === INTO_LAB_HASH2;
 }
 const intoModels = (ov, base = INTO_MODELS) => {
   if (Array.isArray(ov.models) && ov.models.length) return ov.models.map(String).slice(0, 5);
