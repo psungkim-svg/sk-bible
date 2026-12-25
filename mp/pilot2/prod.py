@@ -8,9 +8,9 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
-BACKUP = ['gemini-helium', 'gemini-3.5-flash', 'gemini-3.6-flash']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
+BACKUP = ['gemini-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
 WID = os.environ.get('WID', 'he')
 STAGE = os.environ.get('STAGE', 'A')   # 1단계: A 라벨(고등학생도 어려운 절)만 진행
@@ -188,7 +188,7 @@ def _save_judge_part(part, by, field, model_name):
             cache[k]['res'][i][field] = {'ok': ok_val, 'why': '' if ok_val else str(x.get('why', '')), 'model': model_name}
         for k, pr in cache.items(): save(f'{P2}/outp/{k}.prog.json', pr, indent=1)
 
-def jrun_j1(b, c, vs, models, mx=24000, chunk=12, par=2, tries=3, effort='low'):
+def jrun_j1(b, c, vs, models, mx=24000, chunk=16, par=1, tries=3, effort='low'):
     ents = []
     for v in vs:
         k = f'{b}_{c}_{v}'; pr = load(f'{P2}/outp/{k}.prog.json'); meta = load(f'{MD}/{k}.meta.json')
@@ -308,7 +308,7 @@ def write_group(b, c, vs, model):
     txt, metas = G.build_group(b, c, vs); g = gtag(b, c, vs)
     open(f'{P2}/ing/{g}.txt', 'w').write(txt)
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
-    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, tag='p_' + g)
+    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='high', tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
     if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
         out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}
@@ -493,7 +493,7 @@ def judge_loop():
             if not todo: continue
             tick()
             # 5-1: 구글 j1을 먼저 실행
-            ok1 = jrun_j1(b, c, todo, LIGHT, 24000, chunk=12, par=2, tries=3)
+            ok1 = jrun_j1(b, c, todo, LIGHT + BACKUP, 24000, chunk=16, par=1, tries=3, effort='high')
             if not ok1 and fails.get(g_key, 0) >= 1:
                 ok1 = jrun_j1(b, c, todo, BACKUP, 24000, chunk=20, tries=2, effort='high')
             if ok1:

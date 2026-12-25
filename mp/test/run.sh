@@ -44,7 +44,7 @@ by_bc = {}
 for b, c, v in written_vs:
     by_bc.setdefault((b, c), []).append(v)
 for (b, c), vs in sorted(by_bc.items()):
-    ok1 = P.jrun_j1(b, c, vs, P.LIGHT, 24000, chunk=12, par=2, tries=3)
+    ok1 = P.jrun_j1(b, c, vs, P.LIGHT + P.BACKUP, 24000, chunk=16, par=1, tries=3, effort="high")
     if not ok1:
         ok1 = P.jrun_j1(b, c, vs, P.BACKUP, 24000, chunk=20, tries=2, effort='high')
 

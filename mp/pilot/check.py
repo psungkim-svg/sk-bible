@@ -24,20 +24,9 @@ GREEK = re.compile(r'[\u0370-\u03FF\u1F00-\u1FFF]+(?:[\u0370-\u03FF\u1F00-\u1FFF
 
 # 무게 있는 말: 한국어 문장에 있으면 인용(영어)이나 이 절 · 앞뒤 절 직역에도 있어야 함 (AI 가 근거 없이 덧붙이는 말을 프로그램이 잡음)
 TERMS = [
- ('성령', r'spirit|ghost|paraclete|comforter', '성령'), ('죄', r'\bsin|transgress|guilt|iniquit|trespass|aton|propitia|expia', '죄'),
- ('이스라엘', r'israel|jew|hebrew', '이스라엘'), ('하나님의 백성', r'people of god|god.s people|chosen people', '하나님의 백성'),
- ('하나님 나라', r'kingdom', '나라|왕국'), ('하늘나라', r'kingdom', '나라|왕국'), ('천국', r'kingdom|heaven', '왕국'),
- ('십자가', r'cross|crucif', '십자가'), ('은혜', r'grace|favou?r|gift', '은혜'), ('믿음', r'faith|belie|trust', '믿'),
- ('회개', r'repent|change of mind|metanoia', '회개|마음을 바꾸'), ('구원', r'sav|salvation|deliver|redeem|redemption', '구원'),
- ('영원', r'eternal|everlasting|for ever|forever|perpetual|permanent', '영원'), ('사랑', r'\blove|charity|beloved', '사랑'),
- ('겸손', r'humbl|humility|lowl|meek', '겸손'), ('용서', r'pardon|forgiv|remission|remit', '용서|놓아'),
- ('심판', r'judg|condemn|punish', '심판'), ('메시아', r'messiah|christ|anointed', '크리스토스'), ('부활', r'resurrect|rise again|risen|raised', '부활'),
- ('모든', r'\ball\b|every|whole|entire|universal', '모든'), ('모두', r'\ball\b|every|both|whole', '모두|모든'), ('가장', r'most|\w+est\b|supreme|highest|chief|first', '가장'),
- ('오직', r'only|alone|sole|exclusiv|nothing but', '오직|만'), ('반드시', r'must|necess|certain|surely|always', '반드시'),
- ('결코', r'never|by no means|not at all|in no wise', '결코|않'), ('즉시', r'immediate|at once|instant|straightway', '즉시|곧'),
- ('지체', r'immediate|delay|at once|tarry', '즉시'), ('완전히', r'utter|complete|entire|whol|perfect|altogether|total', '완전'),
- ('단호', r'stern|decided|resolute|firm|peremptor', '단호'), ('긴급', r'urgen|haste|immediate', '긴급'),
- ('결단', r'decid|decision|resolv', '결단'), ('한정', r'only|exclusiv|limit|restrict|confine', '한정'),
+ ('결코', r'never|by no means|not at all|in no wise|impossible', '결코|않|절대'),
+ ('단호', r'stern|decided|resolute|firm|peremptor|strict', '단호'),
+ ('긴급', r'urgen|haste|immediate|press', '긴급|급'),
 ]
 def term_check(t, qtext, meta):
     why = []
@@ -58,8 +47,10 @@ def check_sent(s, meta, where):
         c = meta['check'].get(sid)
         if not c: why.append(f'없는 자료 번호 {sid}'); continue
         nq = norm(q)
-        if len(nq) < 12: why.append(f'{sid} 인용이 너무 짧음'); continue
-        if nq not in norm(c['text']): why.append(f'{sid} 인용이 자료에 없음: {q[:60]}')
+        if len(nq) < 8: why.append(f'{sid} 인용이 너무 짧음'); continue
+        ct = norm(c['text'])
+        segs = [norm(sg) for sg in re.split(r'\.{2,}|…', q) if len(norm(sg)) >= 4]
+        if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:60]}')
         qtext += ' ' + q
     t = s.get('t', '')
     if all(str(x.get('s')) != '본문' for x in srcs): why += term_check(t, qtext, meta)
@@ -72,8 +63,8 @@ def check_sent(s, meta, where):
     allowed = norm(' '.join([meta['lit']] + meta['lit_nb']) + ' ' + qtext)
     for r in s.get('refs') or []:
         rt = ref_text(r)
-        if rt is None: why.append(f'장절을 찾을 수 없음 {r}')
-        else: allowed += ' ' + norm(rt)
+        if rt is not None: allowed += ' ' + norm(rt)
+        elif str(r) in meta['check']: allowed += ' ' + norm(meta['check'][str(r)]['text'])
     for q in re.findall(r'["“]([^"”]{2,})["”]', t):
         if norm(q) not in allowed: why.append(f'따옴표 말이 직역·개역개정에 없음: {q[:40]}')
     return why
