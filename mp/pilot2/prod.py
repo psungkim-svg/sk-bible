@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-4-hydrogen,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
@@ -175,7 +175,7 @@ def clean_exit(msg):
     sys.exit(0)
 
 def tick():
-    if is_j2_exhausted() and 'judge' not in sys.argv:
+    if is_j2_exhausted() and 'judge' not in sys.argv and 'sample10' not in sys.argv and 'init_v3' not in sys.argv:
         ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
         clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 쓰기 멈추고 정상 종료(exit 0)')
     if DEADLINE and time.time() >= DEADLINE:
@@ -296,6 +296,7 @@ def jrun_j2_multi(verse_tuples):
         tick()
         success = False
         for csz in (22, 18, 16):
+            if is_j2_exhausted(): break
             part = ents[idx:idx + csz]
             by, d = _call_judge_chunk(sysj, part, SECOND, mx=4096, effort='low', tag=f'j2_bat_{idx}_{csz}', tries=2)
             if by:
@@ -444,6 +445,7 @@ def write_any(b, c, g, cl):
         r = write_group(b, c, g, m)
         if r == 'ok': return 'ok'
         if r == 'quota': SKIP.add(m); skip_add(m); continue
+        if r == 'busy': SKIP.add(m)
         res.append(r)
     if not res: return 'quota'
     return 'busy' if 'busy' in res else 'fail'
@@ -800,6 +802,8 @@ def run_sample10():
 
 if __name__ == '__main__':
     v3_init_once()
+    if 'init_v3' in sys.argv:
+        sys.exit(0)
     if 'sample10' in sys.argv:
         run_sample10()
         sys.exit(0)

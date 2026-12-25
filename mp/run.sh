@@ -19,11 +19,12 @@ python3 ~/_t/restore.py
 echo "이번 실행: ${MINUTES:-50}분"
 export DEADLINE=$(( $(date +%s) + ${MINUTES:-50} * 60 ))
 cd ~/_t/pilot2
-python3 -u prod.py sample10
+python3 -u prod.py init_v3
 WID=he python3 -u prod.py > run_he.log 2>&1 &
 sleep 20; WID=glm GOOD=or:z-ai/glm-5.3:free python3 -u prod.py > run_glm.log 2>&1 &
-sleep 40; python3 -u prod.py judge > run_judge.log 2>&1 &
+sleep 60; python3 -u prod.py judge > run_judge.log 2>&1 &
 wait
+python3 -u prod.py sample10
 for f in run_he run_glm run_judge; do echo "===== $f"; cut -c1-300 $f.log | tail -60; cat $f.log >> ${f#run_}_all.log; done
 tail -c 300000 he_all.log > t && mv t he_all.log; tail -c 300000 glm_all.log > t && mv t glm_all.log; tail -c 300000 judge_all.log > t && mv t judge_all.log
 python3 -u - <<'PY'
