@@ -1,58 +1,78 @@
-#!/bin/bash
-python3 - << 'PY'
-import glob, json, os, tarfile
+#!/usr/bin/env bash
+set -e
+mkdir -p ~/_t/pilot ~/_t/pilot2 ~/_t/arch
+printf '%s' "$INTO_LAB_HASH2" > ~/_t/lab.key
+REL=https://github.com/psungkim-svg/sk-bible/releases/download/mp-data
+for a in msrc_data msrc_extra uw; do
+  [ -s ~/_t/arch/$a.tar.xz ] || curl -sSfL -o ~/_t/arch/$a.tar.xz "$REL/$a.tar.xz"
+done
+[ -f ~/_t/pilot2/prod/sent.json ] || { curl -sSfL -o /tmp/mp_state.tar.xz "$REL/mp_state.tar.xz" && tar -xJf /tmp/mp_state.tar.xz -C ~/_t; }
+cp -f ~/sk-bible/mp/restore.py ~/_t/
+cp -rf ~/sk-bible/mp/pilot/* ~/_t/pilot/
+cp -rf ~/sk-bible/mp/pilot2/* ~/_t/pilot2/
+python3 ~/_t/restore.py
 
-P2 = os.path.expanduser('~/_t/pilot2')
-ARCH = os.path.expanduser('~/_t/arch/mp')
+cd ~/_t/pilot2
+python3 -u - <<'PY'
+import json, os, time
+import prod as P
 
-def iter_progs():
-    seen = set()
-    for f in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
-        k = os.path.basename(f)[:-10]
-        seen.add(k)
-        try: yield k, json.load(open(f))
-        except Exception: pass
-    for tf in sorted(glob.glob(f'{ARCH}/*.tar.xz')):
-        try:
-            with tarfile.open(tf, 'r:xz') as t:
-                for m in t.getmembers():
-                    if m.name.endswith('.prog.json'):
-                        k = os.path.basename(m.name)[:-10]
-                        if k in seen: continue
-                        seen.add(k)
-                        yield k, json.load(t.extractfile(m))
-        except Exception: pass
+p1_gs = P.defect_groups('p1')
+sample_gs = []
+tot_v = 0
+for b, c, vs in p1_gs:
+    sample_gs.append((b, c, vs))
+    tot_v += len(vs)
+    if tot_v >= 32: break
 
-oss_bad = []
-oss_tot = 0
-oss_fail_cnt = 0
-g26_verses = set()
-g26_sents = 0
+print(f"=== 30-CARD SAMPLE TEST START: {len(sample_gs)} groups, {tot_v} verses ===", flush=True)
+written_vs = []
+for idx, (b, c, vs) in enumerate(sample_gs, 1):
+    print(f"[{idx}/{len(sample_gs)}] Writing group {b}_{c} {vs}...", flush=True)
+    r = P.rewrite_defect_group(b, c, vs)
+    print(f"  -> write result: {r}", flush=True)
+    for v in vs:
+        if os.path.exists(f'{P.P2}/outp/{b}_{c}_{v}.prog.json'):
+            written_vs.append((b, c, v))
 
-for k, pr in sorted(iter_progs(), key=lambda x: tuple(map(int, x[0].split('_')))):
-    b, c, v = map(int, k.split('_'))
-    for i, r in enumerate(pr.get('res', [])):
-        j1 = r.get('j1') or {}
-        j2 = r.get('j2') or {}
-        if '26b' in str(j1.get('model', '')):
-            g26_verses.add(k)
-            g26_sents += 1
-        if 'gpt-oss' in str(j2.get('model', '')):
-            oss_tot += 1
-            if not j2.get('ok'):
-                oss_fail_cnt += 1
-                if (c > 13 or (c == 13 and v >= 37)) and len(oss_bad) < 25:
-                    oss_bad.append((k, i, r.get('sec'), r.get('t'), r.get('lit') or r.get('src'), j2.get('model'), j2.get('why'), j1.get('ok'), j1.get('why')))
+print(f"\n=== RUNNING J1 (gemma-4-31b-it) ON {len(written_vs)} VERSES ===", flush=True)
+by_bc = {}
+for b, c, v in written_vs:
+    by_bc.setdefault((b, c), []).append(v)
+for (b, c), vs in sorted(by_bc.items()):
+    ok1 = P.jrun_j1(b, c, vs, P.LIGHT, 24000, chunk=12, par=2, tries=3)
+    if not ok1:
+        ok1 = P.jrun_j1(b, c, vs, P.BACKUP, 24000, chunk=20, tries=2, effort='high')
 
-print(f"=== SUMMARY ===")
-print(f"gpt-oss total judged sents: {oss_tot}, failed: {oss_fail_cnt} ({100*oss_fail_cnt/max(1,oss_tot):.1f}%)")
-print(f"gemma-26b judged verses: {len(g26_verses)}, sents: {g26_sents} -> {sorted(g26_verses)[:30]}")
-print(f"\n=== GPT-OSS REJECTIONS FROM MATT 13:37+ (showing {len(oss_bad)}) ===")
-for item in oss_bad:
-    k, i, sec, t, src, m2, w2, ok1, w1 = item
-    print(f"[{k} #{i} {sec}] ({m2}) j1_ok={ok1}")
-    print(f"  문장: {t}")
-    print(f"  근거/직역: {str(src)[:220]}")
-    print(f"  gpt-oss 탈락이유: {w2}")
-    if not ok1: print(f"  j1 탈락이유: {w1}")
+print(f"\n=== RUNNING J2 (Groq Qwen / GPT-OSS + Qwen Recheck, chunk=22) ON {len(written_vs)} VERSES ===", flush=True)
+P.jrun_j2_multi(written_vs)
+
+cards = []
+for b, c, v in written_vs:
+    if P.finalize_verse_if_ready(b, c, v):
+        k = f'{b}_{c}_{v}'
+        cards.append((k, P.load(f'{P.P2}/prod/{k}.json')))
+
+print(f"\n=== 30-CARD SAMPLE FINAL REPORT ({len(cards)} finalized cards) ===", flush=True)
+n_cards = max(1, len(cards))
+empty_sum = sum(1 for _, c in cards if not c.get('sum'))
+empty_bg = sum(1 for _, c in cards if not c.get('bg'))
+empty_flow = sum(1 for _, c in cards if not c.get('flow'))
+empty_parts = sum(1 for _, c in cards if not c.get('parts'))
+avg_sum = sum(len(c.get('sum') or []) for _, c in cards) / n_cards
+avg_bg = sum(len(c.get('bg') or []) for _, c in cards) / n_cards
+avg_flow = sum(len(c.get('flow') or []) for _, c in cards) / n_cards
+avg_n0 = sum((c.get('n') or [0,0])[0] for _, c in cards) / n_cards
+avg_n1 = sum((c.get('n') or [0,0])[1] for _, c in cards) / n_cards
+
+print(f"Total finalized sample cards: {len(cards)}", flush=True)
+print(f"Empty 말씀의 깊은 이해 (sum): {empty_sum}/{len(cards)} ({100*empty_sum/n_cards:.1f}%) | avg sents: {avg_sum:.2f}", flush=True)
+print(f"Empty 당시 배경 (bg):        {empty_bg}/{len(cards)} ({100*empty_bg/n_cards:.1f}%) | avg sents: {avg_bg:.2f}", flush=True)
+print(f"Empty 앞뒤 흐름 (flow):      {empty_flow}/{len(cards)} ({100*empty_flow/n_cards:.1f}%) | avg sents: {avg_flow:.2f}", flush=True)
+print(f"Empty 토막 (parts):          {empty_parts}/{len(cards)} ({100*empty_parts/n_cards:.1f}%)", flush=True)
+print(f"Average surviving sentences n[0]/n[1]: {avg_n0:.1f} / {avg_n1:.1f} ({100*avg_n0/max(1,avg_n1):.1f}%)", flush=True)
+
+if len(cards) >= 25 and (empty_sum/n_cards <= 0.20) and (empty_bg/n_cards <= 0.20) and (empty_flow/n_cards <= 0.20):
+    print("SAMPLE TARGET ACHIEVED (all 3 sections <= 20% empty)! Uploading rewritten p1 cards...", flush=True)
+    P.upload(0, 0)
 PY

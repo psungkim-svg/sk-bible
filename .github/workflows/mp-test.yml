@@ -20,6 +20,12 @@ jobs:
             gnt.json.gz
             tr-new-5.json
             tr-new-6.json
+            otq.json
+            xref.json
+            kheads.json
+            bsb-headings.json
+            dict.json
+            geo.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:

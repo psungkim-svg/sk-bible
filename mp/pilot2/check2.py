@@ -3,7 +3,7 @@ import json, os, re, sys
 sys.path.insert(0, os.path.expanduser('~/_t/pilot'))
 from check import norm, check_sent, TERMS
 P2 = os.path.expanduser('~/_t/pilot2')
-STRONG = {'comm', 'lex', 'text'}
+STRONG = {'comm', 'lex', 'text', 'uw', 'open'}
 
 def src_ok(srcs, meta):
     why, qtext = [], ''

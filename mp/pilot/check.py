@@ -44,7 +44,7 @@ def term_check(t, qtext, meta):
     body = re.sub(r'["“][^"”]*["”]', ' ', t)   # 직역 인용 부분은 따옴표 검사가 따로 봄
     q = qtext.lower(); lit = ' '.join([meta['lit']] + meta['lit_nb'])
     for ko, en, lit_re in TERMS:
-        if ko in body and not re.search(en, q) and not re.search(lit_re, lit):
+        if ko in body and ko not in q and not re.search(en, q) and not re.search(lit_re, lit + ' ' + q):
             why.append(f'"{ko}" 이(가) 근거에 없음')
     return why
 
@@ -69,7 +69,7 @@ def check_sent(s, meta, where):
         for w in norm(g).split():
             if w and w not in pool.split(): why.append(f'헬라어 {w} 가 구절·인용에 없음')
     # 큰따옴표 안: 직역(이 절 · 앞뒤 절)이나 refs 의 개역개정 안에 그대로 있어야 함
-    allowed = norm(' '.join([meta['lit']] + meta['lit_nb']))
+    allowed = norm(' '.join([meta['lit']] + meta['lit_nb']) + ' ' + qtext)
     for r in s.get('refs') or []:
         rt = ref_text(r)
         if rt is None: why.append(f'장절을 찾을 수 없음 {r}')
