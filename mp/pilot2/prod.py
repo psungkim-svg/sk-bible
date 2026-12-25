@@ -76,28 +76,27 @@ def rew_remove(ks):
     s = set(rew_set()) - set(ks)
     save(f'{P2}/prod/rewritten.json', sorted(s))
 
-J2_EXH_F = f'{P2}/.cache/j2_exhausted.json'
+J2_EXH_F = '/tmp/j2_exhausted.json'
+J2_DAY_F = f'{P2}/.cache/j2_exhausted_day.json'
 def mark_j2_exhausted():
     now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
     day = now.strftime('%Y-%m-%d')
     ts = now.strftime('%Y-%m-%d %H:%M:%S UTC')
-    if os.path.exists(J2_EXH_F):
+    if os.path.exists(J2_DAY_F):
         try:
-            if load(J2_EXH_F).get('day') == day: return load(J2_EXH_F).get('ts', ts)
+            d0 = load(J2_DAY_F)
+            if d0.get('day') == day and d0.get('ts'): ts = d0['ts']
         except Exception: pass
+    save(J2_DAY_F, {'day': day, 'ts': ts})
     save(J2_EXH_F, {'day': day, 'ts': ts})
     return ts
 
 def is_j2_exhausted():
     now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
     day = now.strftime('%Y-%m-%d')
-    if all(is_skipped(m) for m in SECOND):
-        mark_j2_exhausted()
-        return True
     if os.path.exists(J2_EXH_F):
         try:
             if load(J2_EXH_F).get('day') == day: return True
-            os.remove(J2_EXH_F)
         except Exception: pass
     return False
 
@@ -622,7 +621,8 @@ def judge_loop():
     while True:
         did = 0
         ensure_meta()
-        if is_j2_exhausted():
+        if all(is_skipped(m) for m in SECOND):
+            mark_j2_exhausted()
             for f in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
                 k = os.path.basename(f)[:-10]
                 if not os.path.exists(f'{P2}/prod/{k}.json') and k not in sent_set():

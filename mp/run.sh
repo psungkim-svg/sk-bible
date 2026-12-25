@@ -19,6 +19,34 @@ python3 ~/_t/restore.py
 echo "이번 실행: ${MINUTES:-50}분"
 export DEADLINE=$(( $(date +%s) + ${MINUTES:-50} * 60 ))
 cd ~/_t/pilot2
+if [ ! -f .cache/sample10_v3.json ]; then
+python3 -u -c '
+import json, os, glob
+import prod as P
+os.makedirs(".cache", exist_ok=True)
+vs_all = P.getlit(39, 25)
+gs = [g for g in P.groups_a(39, 25, vs_all) if not all(P.done(39, 25, v) for v in g)][:3]
+cards_v3 = []
+for g in gs:
+    r = P.write_one_group(39, 25, g)
+    if r == "ok":
+        P.jrun_j1(39, 25, g, P.LIGHT + P.BACKUP, 24000, chunk=15, par=2, tries=2, effort="low")
+        for v in g:
+            k = f"39_25_{v}"
+            if os.path.exists(f"outp/{k}.prog.json"):
+                pr = json.load(open(f"outp/{k}.prog.json"))
+                sums = [x["t"] for x in pr["res"] if x["sec"] == "요약" and not x["prog"] and (x.get("j1") or {}).get("ok", True)]
+                if sums:
+                    cards_v3.append({"k": k, "n_sent": len(sums), "n_char": sum(len(t) for t in sums), "sents": sums})
+if len(cards_v3) >= 10:
+    json.dump(cards_v3[:10], open(".cache/sample10_v3.json", "w"), ensure_ascii=False, indent=1)
+print("=== [3]-㈒ 새 기준 표본 10장 말씀의 깊은 이해 문장 수·글자수 ===")
+for idx, item in enumerate(cards_v3[:10], 1):
+    print(f"  {idx}. {item["k"]}: {item["n_sent"]}문장 / {item["n_char"]}자 (문장별: {[len(t) for t in item["sents"]]})")
+    for s_i, stxt in enumerate(item["sents"], 1):
+        print(f"     [{s_i}] ({len(stxt)}자) {stxt}")
+'
+fi
 WID=he python3 -u prod.py > run_he.log 2>&1 &
 sleep 20; WID=glm GOOD=or:z-ai/glm-5.3:free python3 -u prod.py > run_glm.log 2>&1 &
 python3 -u prod.py judge > run_judge.log 2>&1 &
@@ -33,7 +61,7 @@ a_total = sum(1 for v in levels.values() if v == 'A') or 3264
 a_done = sum(1 for k in sent if levels.get(k) == 'A')
 jlog = open('run_judge.log', errors='ignore').read() if os.path.exists('run_judge.log') else ''
 j2_ok = sum(1 for ln in jlog.splitlines() if re.search(r'^\s*j2\s+\S+', ln))
-j2_exh = json.load(open('.cache/j2_exhausted.json')) if os.path.exists('.cache/j2_exhausted.json') else {}
+j2_exh = json.load(open('.cache/j2_exhausted_day.json')) if os.path.exists('.cache/j2_exhausted_day.json') else {}
 print(f"올라간 절: {len(sent)}")
 print(f"[보고1] 오늘 올라간 절 수 (sent.json 기준): {len(sent)} (완료된 A 절: {a_done})")
 print(f"[보고2] 이번 실행 j2 검사 성공 건수: {j2_ok}")
