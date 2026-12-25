@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -e
+ln -sfn "$PWD" ~/sk-bible
+export GROQ_API_KEY="${GROQ_API_KEY:-$GROQ_KEY}"
 mkdir -p ~/_t/pilot ~/_t/pilot2 ~/_t/arch
-printf '%s' "$INTO_LAB_HASH2" > ~/_t/lab.key
+printf '%s' "${INTO_LAB_HASH2:-$LAB_KEY}" > ~/_t/lab.key
 REL=https://github.com/psungkim-svg/sk-bible/releases/download/mp-data
 for a in msrc_data msrc_extra uw; do
   [ -s ~/_t/arch/$a.tar.xz ] || curl -sSfL -o ~/_t/arch/$a.tar.xz "$REL/$a.tar.xz"
