@@ -1,4 +1,4 @@
-# 💡 묶음: 한 번에 여러 절 (같은 단락) — 자료는 한 번만 넣음 + 앱 내장 자료(구약인용·관주·문단제목·용어/지명사전) 및 공개 주석 16종 연결
+# 💡 묶음: 한 번에 여러 절 (같은 단락) — 자료는 한 번만 넣음 + 앱 내장 자료(구약인용·관주·문단제목·용어/지명사전·쉬운성경·STEPBible 원어문법) 및 공개 주석 18종·T4T·TW·각주 연결
 import json, os, re, sys
 import build2 as B
 from build import greek, lits, KB, DEFS, KNAME, MS, SRC, SK
@@ -26,21 +26,42 @@ def _ref_ko(b, c, v1, v2=None):
     except Exception:
         return ''
 
+def _load_ha(sub, bi, c):
+    f = f'{MS}/ha/{sub}/{bi}_{c}.json'
+    return json.load(open(f)) if os.path.exists(f) else {}
+
 def build_group(b, c, vs):
     L = lits(b, c); kv = lambda x: KB[b][c - 1][x - 1] if 0 < x <= len(KB[b][c - 1]) else ''
+    bi = b - 39
+    t4t_ch = _load_ha('t4t', bi, c)
+    fn_ch = _load_ha('footnotes', bi, c)
+    tw_ch = _load_ha('tw', bi, c)
+
     check = {}; lines = [f'[구절들] {KNAME[b]} {c}:{",".join(map(str, vs))}  (아래 대상 구절마다 따로 완전한 풀이를 씀)']
     ctx_vs = sorted({x for v in vs for x in (v - 2, v - 1, v + 1, v + 2) if 0 < x <= len(KB[b][c - 1]) and x not in vs})
+    ctx_lines = []
     if ctx_vs:
         lines.append('[주변 문맥 구절 (본문)]')
         for x in ctx_vs:
             lit_x = (L.get(str(x)) or {}).get('lit', '')
-            lines.append(f'- {c}:{x} 직역: {lit_x} | 개역개정: {kv(x)}')
+            cl = f'- {c}:{x} 직역: {lit_x} | 개역개정: {kv(x)}'
+            lines.append(cl); ctx_lines.append(cl)
     for v in vs:
         gw = greek(b, c, v)
         lines.append(f'\n== {c}:{v} ==\n헬라어: ' + ' '.join(w['w'] for w in gw))
         lines.append(f'직역({c}:{v} · 토막은 여기서 글자 그대로): {(L.get(str(v)) or {}).get("lit", "")}')
-        lines.append('낱말: ' + ' · '.join(f"{w['w']}[{w['lem']} {w['m']} {w['ko']}]" for w in gw))
-    lines.append('\n[자료]  (src 의 s 에는 자료 번호를, q 에는 그 자료의 원문을 한 글자도 바꾸지 말고 이어진 그대로 15~180자)')
+        w_items = []
+        for w in gw:
+            kd_s = f"({w['kd']})" if w.get('kd') else ''
+            en_s = f" / {w['en']}" if w.get('en') else ''
+            gm_s = w.get('gm') or w['m']
+            w_items.append(f"{w['w']} [{w['lem']} {w['tr']}, {gm_s}] 뜻: {w['ko']}{kd_s}{en_s}")
+        wtxt = ' | '.join(w_items)
+        wk = f'W_{v}'
+        lines.append(f'{wk} (STEPBible 원문 낱말·문법 분석 {c}:{v}): {wtxt}')
+        check[wk] = {'name': 'STEPBible 원문·문법', 'text': wtxt, 'kind': 'lex'}
+
+    lines.append('\n[자료]  (src 의 s 에는 자료 번호를, q 에는 그 자료의 원문을 한 글자도 바꾸지 말고 이어진 그대로 20~350자)')
     h_parts = []
     for src_h, label in [(KHEADS, '개역개정'), (BSBH, 'BSB')]:
         ch_h = (src_h.get(str(b)) or {}).get(str(c)) or []
@@ -48,19 +69,33 @@ def build_group(b, c, vs):
             if isinstance(item, list) and len(item) >= 2:
                 par = f' ({item[2]})' if len(item) > 2 and item[2] else ''
                 h_parts.append(f'{label} {c}:{item[0]}절 제목: {item[1]}{par}')
-    if h_parts:
-        htxt = ' / '.join(h_parts)
+    htxt = ' / '.join(h_parts)
+    if htxt:
         lines.append(f'H (문단 제목 · {KNAME[b]} {c}장): {htxt}')
         check['H'] = {'name': '문단 제목', 'text': htxt, 'kind': 'text'}
 
-    new = lambda x: (B.TR.get(str(b)) or [[]] * 99)[c - 1][x - 1]
+    new_tr = lambda x: (B.TR.get(str(b)) or [[]] * 99)[c - 1][x - 1]
+    easy_tr = lambda x: ((getattr(B, 'EASY', {}) or {}).get(str(b)) or [[]] * 99)[c - 1][x - 1] if getattr(B, 'EASY', None) else ''
     for v in vs:
-        for sid, name, t in [('T1', '개역개정', kv(v)), ('T2', '새번역', new(v)), ('T3', 'BSB', B.hao('BSB', b, c)(v, '')), ('T4', 'KJV', B.hao('eng_kjv', b, c)(v, '')), ('T5', 'NET', B.hao('eng_net', b, c)(v, ''))]:
+        for sid, name, t in [
+            ('T1', '개역개정', kv(v)),
+            ('T2', '새번역', new_tr(v)),
+            ('T7', '쉬운성경', easy_tr(v)),
+            ('T3', 'BSB', B.hao('BSB', b, c)(v, '')),
+            ('T4', 'KJV', B.hao('eng_kjv', b, c)(v, '')),
+            ('T5', 'NET', B.hao('eng_net', b, c)(v, '')),
+        ]:
             if t: k = f'{sid}_{v}'; lines.append(f'{k} ({name} {c}:{v}): {t}'); check[k] = {'name': name, 'text': t, 'kind': 'tr'}
         u = B.ust(b, c, v)
-        if u: k = f'T6_{v}'; lines.append(f'{k} (UST {c}:{v}): {u}'); check[k] = {'name': 'UST', 'text': u, 'kind': 'uw'}
+        if u: k = f'T6_{v}'; lines.append(f'{k} (UST 뜻풀이 번역 {c}:{v}): {u}'); check[k] = {'name': 'UST', 'text': u, 'kind': 'uw'}
+        t4 = t4t_ch.get(str(v), '')
+        if t4: k = f'T8_{v}'; lines.append(f'{k} (T4T 번역가용 뜻풀이 성경 {c}:{v}): {t4}'); check[k] = {'name': 'T4T 뜻풀이 성경', 'text': t4, 'kind': 'uw'}
+        fn_t = fn_ch.get(str(v), '')
+        if fn_t: k = f'FN_{v}'; lines.append(f'{k} (성경 원문·해설 각주 {c}:{v}): {fn_t}'); check[k] = {'name': '성경 원문·해설 각주', 'text': fn_t, 'kind': 'uw'}
+        tw_t = tw_ch.get(str(v), '')
+        if tw_t: k = f'TW_{v}'; lines.append(f'{k} (unfoldingWord 성경 핵심 용어 사전 {c}:{v}): {tw_t}'); check[k] = {'name': 'unfoldingWord 용어 사전', 'text': tw_t, 'kind': 'lex'}
         for n, (q, note) in enumerate(B.utn(b, c, v), 1):
-            k = f'U{v}_{n}'; lines.append(f'{k} (UTN {c}:{v} · "{q}"): {note}'); check[k] = {'name': 'UTN', 'text': note, 'kind': 'uw'}
+            k = f'U{v}_{n}'; lines.append(f'{k} (UTN 번역 노트 {c}:{v} · "{q}"): {note}'); check[k] = {'name': 'UTN', 'text': note, 'kind': 'uw'}
         ot_list = OTQ.get(f'{b}.{c}.{v}') or []
         if ot_list:
             ot_strs = []
@@ -118,7 +153,6 @@ def build_group(b, c, vs):
             check[k] = {'name': '성경 사전', 'text': dtxt, 'kind': 'lex'}
 
     lines.append('')
-    bi = b - 39
     for n, (cid, fold, name) in enumerate(SRC, 1):
         f = f'{MS}/{fold}/{cid}/{bi}_{c}.json'
         if not os.path.exists(f): continue
@@ -128,7 +162,7 @@ def build_group(b, c, vs):
             if t and t not in seen: seen.append(t)
         t = '\n'.join(seen)
         if len(t) < 30: continue
-        cap_here = 1600 if cid in ('tsk', 'easton') else CAPG
+        cap_here = 1600 if cid in ('tsk', 'easton', 'family', 'pnt') else CAPG
         k = f'S{n}'; lines.append(f'{k} ({name}):\n{t[:cap_here]}{" …(줄임)" if len(t) > cap_here else ""}\n')
         all_vs = sorted({x for v in vs for x in (v - 1, v, v + 1) if x > 0})
         allt = '\n'.join(d.get(str(x), '') for x in all_vs)
@@ -140,8 +174,15 @@ def build_group(b, c, vs):
             seenl.add(w['id']); d = DEFS[w['i']] if w['i'] < len(DEFS) else ''
             if d: k = 'L' + w['id']; lines.append(f'{k} (Abbott-Smith · {w["lem"]}):\n{d[:650]}\n'); check[k] = {'name': 'Abbott-Smith ' + w['lem'], 'text': d, 'kind': 'lex'}
     bon_vs = sorted({x for v in vs for x in range(max(1, v - 3), min(len(KB[b][c - 1]), v + 3) + 1)})
-    bon = '\n'.join(x for x in [((L.get(str(x)) or {}).get('lit', '') + ' ' + kv(x)).strip() for x in bon_vs] if x)
-    check['본문'] = {'name': '본문 직역', 'text': bon, 'kind': 'text'}
+    bon_parts = []
+    for x in bon_vs:
+        lx = (L.get(str(x)) or {}).get('lit', '')
+        kx = kv(x)
+        bon_parts.append(f'{c}:{x} 직역: {lx} | 개역개정: {kx}')
+        bon_parts.append(f'{lx} {kx}'.strip())
+    if htxt: bon_parts.append(htxt)
+    bon_parts.extend(ctx_lines)
+    check['본문'] = {'name': '본문 직역·문맥', 'text': '\n'.join(bon_parts), 'kind': 'text'}
     metas = {}
     for v in vs:
         metas[v] = {'b': b, 'c': c, 'v': v, 'lit': (L.get(str(v)) or {}).get('lit', ''), 'lit_nb': [(L.get(str(x)) or {}).get('lit', '') for x in (v - 1, v + 1)],

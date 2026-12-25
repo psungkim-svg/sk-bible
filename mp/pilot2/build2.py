@@ -7,6 +7,9 @@ from build import greek, lits, blocks, KB, DEFS, KNAME, SK
 H = os.path.expanduser; P2 = H('~/_t/pilot2'); UW = H('~/_t/.cache/uw')
 UWB = dict(enumerate('MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV'.split(), 39))
 TR = json.load(open(f'{SK}/tr-new-5.json')); TR.update(json.load(open(f'{SK}/tr-new-6.json')))
+EASY = {}
+for _ef in ('tr-easy-5.json', 'tr-easy-6.json'):
+    if os.path.exists(f'{SK}/{_ef}'): EASY.update(json.load(open(f'{SK}/{_ef}')))
 USFM = dict(UWB)   # 12/21 신약 27권 모두 (helloao 도 같은 USFM 이름)
 KNAME[51] = '데살로니가전서'
 _hao = {}

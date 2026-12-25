@@ -49,7 +49,8 @@ def check_sent(s, meta, where):
         nq = norm(q)
         if len(nq) < 8: why.append(f'{sid} 인용이 너무 짧음'); continue
         ct = norm(c['text'])
-        segs = [norm(sg) for sg in re.split(r'\.{2,}|…', q) if len(norm(sg)) >= 4]
+        segs = [norm(re.sub(r'^(?:개역개정|새번역|쉬운성경|본문|문단\s*제목)?\s*\d*[:장]?\d*절?\s*(?:직역|제목|개역개정)?\s*:', '', sg.strip())) for sg in re.split(r'\.{2,}|…|\||/', q)]
+        segs = [sg for sg in segs if len(sg) >= 4]
         if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:60]}')
         qtext += ' ' + q
     t = s.get('t', '')

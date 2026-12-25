@@ -29,6 +29,8 @@ jobs:
             gnt.json.gz
             tr-new-5.json
             tr-new-6.json
+            tr-easy-5.json
+            tr-easy-6.json
             otq.json
             xref.json
             kheads.json
@@ -75,7 +77,7 @@ jobs:
             ~/_t/arch/mp
           key: mp-state-${{ github.run_id }}
       - name: 다음 실행 예약 (이어달리기)
-        if: success() || failure()
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 예약됨"

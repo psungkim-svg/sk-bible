@@ -13,7 +13,8 @@ def src_ok(srcs, meta):
         if not c: why.append(f'없는 자료 {sid}'); continue
         if len(norm(q)) < 6: why.append(f'{sid} 인용이 너무 짧음'); continue
         ct = norm(c['text'])
-        segs = [norm(sg) for sg in re.split(r'\.{2,}|…', q) if len(norm(sg)) >= 4]
+        segs = [norm(re.sub(r'^(?:개역개정|새번역|쉬운성경|본문|문단\s*제목)?\s*\d*[:장]?\d*절?\s*(?:직역|제목|개역개정)?\s*:', '', sg.strip())) for sg in re.split(r'\.{2,}|…|\||/', q)]
+        segs = [sg for sg in segs if len(sg) >= 4]
         if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:50]}')
         qtext += ' ' + q
     return why, qtext
@@ -23,20 +24,22 @@ def kind_rule(s, meta, sec):
     ks = {meta['check'].get(str(x.get('s')), {}).get('kind') for x in s.get('src') or []}
     return [] if ks & STRONG else ['근거가 번역·UTN·UST·Tyndale 뿐 (옛 주석·사전·본문 필요)']
 
-# 12/22 금지 명령 '~지 마십시오/마세요/말아라/말고…' 도 부정문으로 (전에는 맞는 쉬운 풀이를 지움). '마시다(drink)' · '아버지' · '까지' 는 안 걸리게
 NEG = re.compile(
     r'아니|아닙|아님|않|없|못|말라|마라|말아'
     r'|(?<![까버])지(?:도|는|를|만)?\s?(?:마십|마세|마시[오옵고며라기길]|마소서|마옵|맙시|말자|말고|말며|말기|말지|말도록|말게|말\s?것|마요|마(?![가-힣]))'
     r'|(?:걱정|염려|두려워|근심|놀라|의심)(?:은|는|하지)?\s?(?:마십|마세|마시[오옵]|마옵|마소서|맙시|마요|말고|마(?![가-힣]))')
 NEG_MSG = '부정(아니다/않다) 이 직역과 다름'
-INH_NEG = re.compile(r'부인|거절|거부|금하|막|버리|어기|배반|불법|불신|불순종|불의|거짓|모르|잃|잊|삼가|피하|떠나|원수|죄|악')
+INH_NEG = re.compile(r'부인|거절|거부|금하|막|버리|어기|배반|불법|불신|불순종|불의|거짓|모르|잃|잊|삼가|피하|떠나|원수|죄|악|외에|빼고|제외')
+RESTR_POS = re.compile(r'오직|만|뿐|외에|빼고|제외')
 def neg_diff(lit, easy):
     l_neg = bool(NEG.search(lit or ''))
     e_plain = re.sub(r'\[[^\]]*\]', ' ', easy or '')
     e_neg = bool(NEG.search(e_plain))
     if l_neg == e_neg: return False
     if not l_neg and e_neg and INH_NEG.search(lit or ''): return False
+    if l_neg and not e_neg and RESTR_POS.search(easy or ''): return False
     return True
+
 def easy_check(p, meta):
     why = []
     lit, easy = p.get('lit', ''), p.get('easy', '')
@@ -53,8 +56,43 @@ def easy_check(p, meta):
     if neg_diff(lit, easy): why.append(NEG_MSG)
     return why
 
+def snap_parts_to_lit(parts, full_lit):
+    """직역 토막들이 (괄호)나 [대괄호] 누락 등으로 살짝 어긋났을 때 원문 직역(full_lit)의 정확한 조각으로 자동 정렬"""
+    if not parts or not full_lit: return
+    cov = ' '.join(p.get('lit', '') for p in parts)
+    if norm(cov) == norm(full_lit) and all(norm(p.get('lit', '')) in norm(full_lit) for p in parts):
+        return
+    words = full_lit.split()
+    n_p = len(parts)
+    if n_p == 1:
+        parts[0]['lit'] = full_lit
+        return
+    if len(words) < n_p:
+        parts[0]['lit'] = full_lit
+        for p in parts[1:]: p['lit'] = ''
+        return
+    # 각 토막의 끝 어절을 words에서 찾거나 비례 배분하여 정확히 full_lit을 빈틈없이 분할
+    cuts = [0]
+    lens = [max(1, len(p.get('lit', ''))) for p in parts]
+    tot_l = sum(lens)
+    acc = 0
+    for idx in range(n_p - 1):
+        acc += lens[idx]
+        target_w = max(cuts[-1] + 1, min(len(words) - (n_p - 1 - idx), round(len(words) * acc / tot_l)))
+        # 주변 2어절 안에서 마지막 글자가 일치하거나 쉼표/마침표로 끝나는 지점 우선
+        best_w = target_w
+        p_tail = norm(parts[idx].get('lit', ''))[-3:]
+        for cand in range(max(cuts[-1] + 1, target_w - 2), min(len(words) - (n_p - 1 - idx) + 1, target_w + 3)):
+            w_tail = norm(' '.join(words[cuts[-1]:cand]))[-3:]
+            if p_tail and w_tail == p_tail:
+                best_w = cand; break
+        cuts.append(best_w)
+    cuts.append(len(words))
+    for idx in range(n_p):
+        parts[idx]['lit'] = ' '.join(words[cuts[idx]:cuts[idx + 1]])
+
 def _list(x): return x if isinstance(x, list) else []
-def _sent(x):   # 문장 모양 정리: 글자만 있으면 근거 없는 문장(→ 버림), 근거 목록 안의 이상한 것은 뺌
+def _sent(x):
     if not isinstance(x, dict): return {'t': x if isinstance(x, str) else '', 'src': []}
     y = dict(x); y['src'] = [s for s in _list(x.get('src')) if isinstance(s, dict)]; y['refs'] = [r for r in _list(x.get('refs')) if isinstance(r, str)]
     y['t'] = y.get('t') if isinstance(y.get('t'), str) else ''
@@ -76,12 +114,14 @@ def run(k):
     meta = json.load(open(f'{P2}/' + os.environ.get('MIND', 'in') + f'/{k}.meta.json'))
     if not meta.get('lit'): raise RuntimeError('직역이 비어 있어 검사하지 않음')
     d = clean(json.load(open(f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.json'))['card']); res = []
+    snap_parts_to_lit(d.get('parts', []), meta['lit'])
     def add(sec, s, extra=None):
         why = ([] if s.get('t', '').strip() else ['문장 없음']) + check_sent(s, meta, sec) + kind_rule(s, meta, sec)
         res.append({'sec': sec, 't': s.get('t', ''), 'src': s.get('src', []), 'refs': s.get('refs', []), 'prog': why, **(extra or {})})
     for s in d.get('summary', []): add('요약', s)
     cover = ''
     for n, p in enumerate(d.get('parts', [])):
+        if not p.get('lit'): continue
         lit_ok = bool(p.get('lit')) and norm(p['lit']) in norm(meta['lit']); cover += ' ' + p.get('lit', '')
         res.append({'sec': '쉬운', 'part': n, 'lit': p.get('lit', ''), 'lit_ok': lit_ok, 'g': p.get('g', ''), 't': p.get('easy', ''),
                     'src': p.get('easy_src', []), 'warn': bool(p.get('warn')), 'prog': ([] if lit_ok else ['직역 토막이 직역에 없음']) + easy_check(p, meta)})

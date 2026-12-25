@@ -297,8 +297,16 @@ def final(b, c, v):
             'flow': [T(r) for r in res if r['sec'] == '흐름' and ok(r)], 'deb': []}
     for n in sorted({r['part'] for r in res if 'part' in r}):
         e = [r for r in res if r.get('part') == n and r['sec'] == '쉬운']
-        if not e or not ok(e[0]): continue
-        card['parts'].append({'lit': e[0]['lit'], 'easy': e[0]['t'], 'warn': bool(e[0].get('warn')), 'mean': [T(r) for r in res if r.get('part') == n and r['sec'] == '의미' and ok(r)]})
+        if not e or not e[0].get('lit'): continue
+        mean_ok = [T(r) for r in res if r.get('part') == n and r['sec'] == '의미' and ok(r)]
+        if ok(e[0]):
+            easy_t = e[0]['t']
+        elif mean_ok:
+            # 쉬운 풀이만 탈락하고 의미 문장들은 통과한 경우: 토막 직역과 통과한 의미가 통째로 날아가지 않도록 직역으로 안전 대체
+            easy_t = e[0]['lit']
+        else:
+            continue
+        card['parts'].append({'lit': e[0]['lit'], 'easy': easy_t, 'warn': bool(e[0].get('warn')), 'mean': mean_ok})
     gl = [r for r in res if r['sec'] == '갈림' and ok(r)]
     for i in sorted({r['di'] for r in gl}):
         rs = [r for r in gl if r['di'] == i]
