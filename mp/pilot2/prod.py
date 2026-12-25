@@ -697,6 +697,7 @@ def judge_loop():
                 ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
                 clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 업로드 완료 후 judge 정상 종료(exit 0)')
         for b, c, vs_raw in sorted(gs):
+            if is_j2_exhausted(): break
             g_key = (b, c, tuple(vs_raw))
             vs = [v for v in vs_raw if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json') and meta_ok(f'{b}_{c}_{v}')]
             todo = [v for v in vs if not os.path.exists(f'{P2}/prod/{b}_{c}_{v}.json') and f'{b}_{c}_{v}' not in sent_set()]
