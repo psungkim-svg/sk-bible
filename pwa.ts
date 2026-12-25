@@ -126,6 +126,9 @@ export function updatedNotice(): { version: string; items: [string, string[]][] 
 export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.20', [
+    '💡 말씀 풀이: 첫 칸 제목을 "핵심 요약"에서 "말씀의 깊은 이해"로 바꿈',
+  ]],
   ['2.1.19', [
     '앱을 업데이트한 뒤 처음 열면 첫 화면에 "업데이트 완료" 안내 (버전 · 업데이트한 날짜와 시간 · 바뀐 점)를 한 번 보여 줌',
   ]],

@@ -432,7 +432,7 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
 }
 
 /* ---------- v2.1.17 💡 말씀 풀이 ----------
-   핵심 요약 → 토막으로 읽기 (직역 → 쉬운 풀이 → 의미) → 당시 배경 → 앞뒤 흐름 → ⚠ 해석·번역이 갈리는 곳
+   말씀의 깊은 이해 → 토막으로 읽기 (직역 → 쉬운 풀이 → 의미) → 당시 배경 → 앞뒤 흐름 → ⚠ 해석·번역이 갈리는 곳
    문장마다 "근거" 를 누르면 그 문장이 나온 자료(주석·사전·번역)의 원문 */
 function useMp(book: number, chapter: number, verse: number) {
   const [card, setCard] = useState<MpCard | undefined>(() => mpCached(book, chapter)?.[verse]);
@@ -461,7 +461,7 @@ function MalsseumPuli({ book, chapter, verse }: { book: number; chapter: number;
   return (
     <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만" open>
       <div className="mp">
-        {!!c.sum?.length && <><div className="mp-h">핵심 요약</div>{c.sum.map((x, i) => <MpSent key={i} x={x} />)}</>}
+        {!!c.sum?.length && <><div className="mp-h">말씀의 깊은 이해</div>{c.sum.map((x, i) => <MpSent key={i} x={x} />)}</>}
         {!!c.parts?.length && <div className="mp-h">토막으로 읽기</div>}
         {c.parts.map((p, i) => (
           <div className="mp-part" key={i}>
