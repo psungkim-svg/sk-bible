@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
@@ -17,7 +17,7 @@ STAGE = os.environ.get('STAGE', 'A')   # 1단계: A 라벨(고등학생도 어�
 LEVELS = json.load(open(f'{P2}/levels.json')) if os.path.exists(f'{P2}/levels.json') else {}
 DEFECTS = json.load(open(f'{P2}/defects.json')) if os.path.exists(f'{P2}/defects.json') else {'p1': [], 'p2': [], 'snap': {}}
 MD = f'{P2}/.cache/ing'
-for d in ('ing', 'outp', 'prod', '.cache/ing'): os.makedirs(f'{P2}/{d}', exist_ok=True)
+for d in ('ing', 'outp', 'prod', 'cache', '.cache/ing'): os.makedirs(f'{P2}/{d}', exist_ok=True)
 
 def save(path, obj, **kw):   # 도중에 멈춰도 파일이 깨지지 않게 (다른 이름으로 쓴 뒤 바꿈)
     tmp = f'{path}.{os.getpid()}.tmp'
@@ -77,7 +77,7 @@ def rew_remove(ks):
     save(f'{P2}/prod/rewritten.json', sorted(s))
 
 J2_EXH_F = '/tmp/j2_exhausted.json'
-J2_DAY_F = f'{P2}/.cache/j2_exhausted_day.json'
+J2_DAY_F = f'{P2}/cache/j2_exhausted_day.json'
 def mark_j2_exhausted():
     now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
     day = now.strftime('%Y-%m-%d')
@@ -197,14 +197,12 @@ def getlit(b, c):
     return sorted(int(k) for k in ok)
 
 def groups_a(b, c, vs):
-    # 1) 이미 outp 에 만들어진 카드가 있는 절들은 먼저 처리
-    existing = [v for v in vs if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json') and not os.path.exists(f'{P2}/prod/{b}_{c}_{v}.json') and f'{b}_{c}_{v}' not in sent_set()]
-    out = [existing[i:i + 4] for i in range(0, len(existing), 4)]
-    # 2) 새로 쓸 절은 A 라벨 절만 모아서 4절씩 묶음 (B/C 절이 섞이지 않게)
-    todo_a = [v for v in vs if v not in existing and is_target(b, c, v) and not done(b, c, v)]
-    for i in range(0, len(todo_a), 4):
-        out.append(todo_a[i:i + 4])
-    return out
+    for v in vs:
+        if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json') and not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json'):
+            try: C.run(f'{b}_{c}_{v}')
+            except Exception: pass
+    todo_a = [v for v in vs if is_target(b, c, v) and not done(b, c, v) and not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json')]
+    return [todo_a[i:i + 4] for i in range(0, len(todo_a), 4)]
 
 LOCK = threading.Lock()
 
@@ -432,16 +430,16 @@ def write_any(b, c, g, cl):
     # [1]-㈎: 60초 무한 대기 제거 — 최대 30초 × 2회까지만 기다리고 대기열이 안 줄면 이 묶음을 건너뛰고 다음 장으로 이동
     if WID in ('or', 'glm') or all(m.startswith('or:') for m in GOOD):
         for _w in range(2):
-            if pending_judge_count() < 12: break
+            if pending_judge_count() < 60: break
             print(f'  검사 대기열 {pending_judge_count()}절 → 30초 대기 ({_w + 1}/2)', flush=True)
             nap(30)
-        if pending_judge_count() >= 12:
+        if pending_judge_count() >= 60:
             print(f'  검사 대기열 {pending_judge_count()}절 → 대기 상한(30s×2) 도달, 이 묶음 건너뛰고 다음 장으로 이동', flush=True)
             return 'skip_queue'
     res = []
     for m in GOOD:
         if m in SKIP or is_skipped(m): SKIP.add(m); continue
-        if m.startswith('or:') and pending_judge_count() >= 12: return 'skip_queue'
+        if m.startswith('or:') and pending_judge_count() >= 60: return 'skip_queue'
         tick(); open(cl, 'w').write(WID)
         r = write_group(b, c, g, m)
         if r == 'ok': return 'ok'
@@ -480,12 +478,20 @@ def live_chap(b, c):
         _LIVE_CHAP[(b, c)] = api({'step': 'mp-get', 'q': 'x', 'b': b, 'c': c}).get('v') or {}
     return _LIVE_CHAP[(b, c)]
 
+def is_defect_pending(k):
+    pf = f'{P2}/prod/{k}.json'
+    if not os.path.exists(pf): return True
+    snap = DEFECTS.get('snap', {})
+    if k in snap:
+        try: return card_hash(load(pf)) == snap[k]
+        except Exception: return True
+    return k not in rew_set()
+
 def defect_groups(which):
     # 6. 결함 카드 다시 쓰기: p1(n[0]==0 44장) 최우선, p2(반쪽 카드) 1단계와 병행
-    rw = rew_set()
     by_bc = {}
     for k in DEFECTS.get(which, []):
-        if k in rw: continue
+        if not is_defect_pending(k): continue
         b, c, v = map(int, k.split('_'))
         by_bc.setdefault((b, c), []).append(v)
     out = []
@@ -500,9 +506,6 @@ def rewrite_defect_group(b, c, vs):
     ckey = f'{b}_{c}'
     if CHAP_REW_TRIES.get(ckey, 0) >= 3:
         return 'skip_chap'
-    if is_j2_exhausted():
-        print(f'  {ckey} 재작성 중단 — j2 한도 소진', flush=True)
-        clean_exit(f'j2 오늘 한도 다 씀 → 재작성 멈추고 정상 종료(exit 0)')
     lits_ok = set(getlit(b, c))
     valid_vs = []
     snap = DEFECTS.get('snap', {})
@@ -511,53 +514,86 @@ def rewrite_defect_group(b, c, vs):
         k = f'{b}_{c}_{v}'
         if v not in lits_ok: continue
         cur_live = lv.get(str(v))
-        # 덮어쓰기 규칙: 서버 카드가 우리가 올린 그대로일 때만 덮어쓰기 (수동 편집 보존)
         if cur_live and snap.get(k) and card_hash(cur_live) != snap[k]:
-            print(f'  수동 편집 감지 → 보존 {k}', flush=True)
+            print(f'  수동 편집/교체 완료 감지 → 보존 {k}', flush=True)
             rew_add([k]); continue
         valid_vs.append(v)
     if not valid_vs:
         rew_add([f'{b}_{c}_{v}' for v in vs]); return 'ok'
-    CHAP_REW_TRIES[ckey] = CHAP_REW_TRIES.get(ckey, 0) + 1
-    try_no = CHAP_REW_TRIES[ckey]
-    # 초안 작성 전에는 기존 prod/{k}.json 과 sent.json 을 건드리지 않음 (실패 시 기존 카드 완벽 보존)
-    for v in valid_vs:
-        k = f'{b}_{c}_{v}'
-        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
-            if os.path.exists(fn): os.remove(fn)
-    r = write_one_group(b, c, valid_vs)
-    if r != 'ok':
-        why = 'j2 한도 소진' if is_j2_exhausted() else ('모델 한도 소진' if r == 'quota' else ('검사 대기열 초과' if r == 'skip_queue' else f'초안/기계검사 실패({r})'))
-        print(f'  {ckey} 재작성 {try_no}회 실패 {valid_vs} — {why}', flush=True)
+    while CHAP_REW_TRIES.get(ckey, 0) < 3:
+        CHAP_REW_TRIES[ckey] = CHAP_REW_TRIES.get(ckey, 0) + 1
+        try_no = CHAP_REW_TRIES[ckey]
+        if is_j2_exhausted():
+            print(f'  {ckey} 재작성 {try_no}회 실패 {valid_vs} — j2 한도 소진', flush=True)
+            if try_no >= 3:
+                print(f'  {ckey} 재작성 3회 실패 — j2 한도 소진 (3회 상한 도달, 결함 목록에 남겨 두고 종료)', flush=True)
+                ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+                clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 재작성 멈추고 정상 종료(exit 0)')
+            continue
+        need_write = [v for v in valid_vs if not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json')]
+        if need_write:
+            r = write_one_group(b, c, valid_vs)
+            if r != 'ok':
+                why = 'j2 한도 소진' if is_j2_exhausted() else ('모델 한도 소진' if r == 'quota' else ('검사 대기열 초과' if r == 'skip_queue' else f'초안/기계검사 실패({r})'))
+                print(f'  {ckey} 재작성 {try_no}회 실패 {valid_vs} — {why}', flush=True)
+                if try_no >= 3:
+                    print(f'  {ckey} 재작성 3회 실패 — {why} (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+                if r in ('quota', 'skip_queue'): return r
+                continue
+        passed_vs = []
+        for v in valid_vs:
+            k = f'{b}_{c}_{v}'
+            pr = load(f'{P2}/outp/{k}.prog.json')
+            tot_s = len(pr.get('res') or [])
+            bad_s = sum(1 for x in (pr.get('res') or []) if x.get('prog'))
+            sum_ok = sum(1 for x in (pr.get('res') or []) if x.get('sec') == '요약' and not x.get('prog'))
+            if sum_ok < 3:
+                print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — 기계검사 탈락 {bad_s}/{tot_s} (깊은이해 생존 {sum_ok}문장)', flush=True)
+                for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
+                    if os.path.exists(fn): os.remove(fn)
+            else:
+                passed_vs.append(v)
+        if not passed_vs:
+            if try_no >= 3:
+                print(f'  {ckey} 재작성 3회 실패 — 기계검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+            continue
+        ok1 = jrun_j1(b, c, passed_vs, LIGHT + BACKUP, 24000, chunk=15, par=2, tries=2, effort='low')
+        if not ok1:
+            print(f'  {ckey} 재작성 {try_no}회 실패 {passed_vs} — j1 검사 실패', flush=True)
+            if try_no >= 3:
+                print(f'  {ckey} 재작성 3회 실패 — j1 검사 실패 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+            continue
+        jrun_j2_multi([(b, c, v) for v in passed_vs])
+        if is_j2_exhausted():
+            print(f'  {ckey} 재작성 {try_no}회 실패 {passed_vs} — j2 한도 소진', flush=True)
+            if try_no >= 3:
+                print(f'  {ckey} 재작성 3회 실패 — j2 한도 소진 (3회 상한 도달, 결함 목록에 남겨 두고 종료)', flush=True)
+                ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+                clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 재작성 멈추고 정상 종료(exit 0)')
+            continue
+        sent = set(sent_set())
+        for v in passed_vs:
+            k = f'{b}_{c}_{v}'
+            if os.path.exists(f'{P2}/prod/{k}.json') and not os.path.exists(f'{P2}/prod/{k}.bak.json'):
+                os.replace(f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json')
+            sent.discard(k)
+        save(f'{P2}/prod/sent.json', sorted(sent))
+        all_ok = True
+        for v in passed_vs:
+            k = f'{b}_{c}_{v}'
+            finalize_verse_if_ready(b, c, v)
+            if is_defect_pending(k):
+                all_ok = False
+                for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
+                    if os.path.exists(fn): os.remove(fn)
+            else:
+                rew_add([k])
+        upload(b, c)
+        if all_ok and len(passed_vs) == len(valid_vs):
+            return 'ok'
         if try_no >= 3:
-            print(f'  {ckey} 재작성 3회 실패 — {why} (목록에 남겨 두고 다음 장으로 이동)', flush=True)
-        return r
-    # 기계 검사(prog) 통과 문장 확인
-    passed_vs = []
-    for v in valid_vs:
-        k = f'{b}_{c}_{v}'
-        pr = load(f'{P2}/outp/{k}.prog.json')
-        tot_s = len(pr.get('res') or [])
-        bad_s = sum(1 for x in (pr.get('res') or []) if x.get('prog'))
-        sum_ok = sum(1 for x in (pr.get('res') or []) if x.get('sec') == '요약' and not x.get('prog'))
-        if sum_ok < 3:
-            print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — 기계검사 탈락 {bad_s}/{tot_s} (깊은이해 생존 {sum_ok}문장)', flush=True)
-        else:
-            passed_vs.append(v)
-    if not passed_vs:
-        if try_no >= 3:
-            print(f'  {ckey} 재작성 3회 실패 — 기계검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
-        return 'fail'
-    # 기계 검사를 통과한 절만 기존 prod 카드를 .bak.json 으로 백업하고 judge_loop 대상에 등록
-    sent = set(sent_set())
-    for v in passed_vs:
-        k = f'{b}_{c}_{v}'
-        if os.path.exists(f'{P2}/prod/{k}.json'):
-            os.replace(f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json')
-        sent.discard(k)
-    save(f'{P2}/prod/sent.json', sorted(sent))
-    rew_add([f'{b}_{c}_{v}' for v in passed_vs])
-    return 'ok'
+            print(f'  {ckey} 재작성 3회 실패 — 검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+    return 'fail'
 
 def recheck_neg_and_26b():
     # 1) recheck_neg + 2) 5-4: gemma-4-26b-a4b-it가 한 j1 판정은 gemma-4-31b-it로 다시 돌리기
@@ -683,7 +719,90 @@ def judge_loop():
         else:
             idle_rounds = 0
 
+def v3_init_once():
+    flag = f'{P2}/cache/v3_clean_done.json'
+    if os.path.exists(flag): return
+    print('=== [초기화] D1 라이브 카드 동기화 및 [3] 이전 미완료 임시파일 정리 ===', flush=True)
+    sent = set(sent_set())
+    restored_d1 = 0
+    for c in range(1, 29):
+        lv = live_chap(39, c)
+        for v_s, card in lv.items():
+            k = f'39_{c}_{v_s}'
+            pf, bf = f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json'
+            if os.path.exists(bf) and not os.path.exists(pf):
+                os.replace(bf, pf)
+            elif not os.path.exists(pf):
+                save(pf, card, indent=1)
+                restored_d1 += 1
+            if os.path.exists(bf): os.remove(bf)
+            sent.add(k)
+    save(f'{P2}/prod/sent.json', sorted(sent))
+    snap = DEFECTS.get('snap', {})
+    real_rew = []
+    for k in set(DEFECTS.get('p1', [])) | set(DEFECTS.get('p2', [])):
+        pf = f'{P2}/prod/{k}.json'
+        if os.path.exists(pf) and k in snap and card_hash(load(pf)) != snap[k]:
+            real_rew.append(k)
+    save(f'{P2}/prod/rewritten.json', sorted(real_rew))
+    removed_outp = 0
+    for f in glob.glob(f'{P2}/outp/*.json'):
+        bn = os.path.basename(f)
+        k = bn[:-10] if bn.endswith('.prog.json') else bn[:-5]
+        if not os.path.exists(f'{P2}/prod/{k}.json') or is_defect_pending(k):
+            try: os.remove(f); removed_outp += 1
+            except Exception: pass
+    for f in glob.glob(f'{P2}/ing/*'):
+        try: os.remove(f)
+        except Exception: pass
+    skip_f = f'{P2}/cache/skip.json'
+    if os.path.exists(skip_f):
+        try:
+            sk = load(skip_f)
+            for mk in list(sk.keys()):
+                if mk.startswith('groq:') or mk == 'gemini-3.5-flash-lite':
+                    sk.pop(mk, None)
+            save(skip_f, sk)
+        except Exception: pass
+    save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
+                'restored_d1': restored_d1, 'sent_total': len(sent), 'real_rew': len(real_rew), 'removed_outp': removed_outp})
+    print(f'  D1 복원: {restored_d1}절 | 총 sent: {len(sent)}절 | 실제 재작성 완료: {len(real_rew)}절 | 구버전 outp 정리: {removed_outp}개', flush=True)
+
+def run_sample10():
+    v3_init_once()
+    sf = f'{P2}/cache/sample10_v3.json'
+    if not os.path.exists(sf):
+        targets = [(39, 25, [1, 12, 14, 15]), (39, 25, [21, 23, 30, 31]), (39, 26, [2, 6, 7, 9])]
+        cards_v3 = []
+        for b, c, g in targets:
+            getlit(b, c)
+            r = write_one_group(b, c, g)
+            if r == 'ok':
+                jrun_j1(b, c, g, LIGHT + BACKUP, 24000, chunk=15, par=2, tries=2, effort='low')
+                for v in g:
+                    k = f'{b}_{c}_{v}'
+                    pf = f'{P2}/outp/{k}.prog.json'
+                    if os.path.exists(pf):
+                        pr = load(pf)
+                        sums = [x['t'] for x in pr.get('res', []) if x.get('sec') == '요약' and not x.get('prog') and (x.get('j1') or {}).get('ok', True)]
+                        if sums:
+                            cards_v3.append({'k': k, 'n_sent': len(sums), 'n_char': sum(len(t) for t in sums), 'sents': sums})
+        if cards_v3:
+            save(sf, cards_v3[:10], indent=1)
+    if os.path.exists(sf):
+        cards_v3 = load(sf)
+        print('=== [3]-㈒ 새 기준 표본 10장 말씀의 깊은 이해 문장 수·글자수 ===', flush=True)
+        for idx, item in enumerate(cards_v3[:10], 1):
+            lens = [len(t) for t in item['sents']]
+            print(f'  {idx}. {item["k"]}: {item["n_sent"]}문장 / {item["n_char"]}자 (문장별 글자수: {lens})', flush=True)
+            for s_i, stxt in enumerate(item['sents'], 1):
+                print(f'     [{s_i}] ({len(stxt)}자) {stxt}', flush=True)
+
 if __name__ == '__main__':
+    v3_init_once()
+    if 'sample10' in sys.argv:
+        run_sample10()
+        sys.exit(0)
     ensure_meta()
     if 'judge' in sys.argv: judge_loop()
     tick()
