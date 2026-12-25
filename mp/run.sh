@@ -8,7 +8,7 @@ cp "$REPO"/mp/pilot/* ~/_t/pilot/; cp "$REPO"/mp/pilot2/* ~/_t/pilot2/; cp "$REP
 [ -e ~/sk-bible ] || ln -s "$REPO" ~/sk-bible
 printf '%s' "$LAB_KEY" > ~/_t/lab.key; printf '%s' "$GROQ_KEY" > ~/_t/groq.key; printf '%s' "$OPENROUTER_KEY" > ~/_t/openrouter.key
 REL="https://github.com/${GITHUB_REPOSITORY}/releases/download/mp-data"
-for a in msrc_data uw; do [ -s ~/_t/arch/$a.tar.xz ] || curl -sSfL -o ~/_t/arch/$a.tar.xz "$REL/$a.tar.xz"; done
+for a in msrc_data msrc_extra uw; do [ -s ~/_t/arch/$a.tar.xz ] || curl -sSfL -o ~/_t/arch/$a.tar.xz "$REL/$a.tar.xz"; done
 if [ ! -d ~/_t/pilot2/outp ]; then
   echo "캐시 없음 → 처음 상태(mp_state)를 받음"
   curl -sSfL "$REL/mp_state.tar.xz" | tar -xJ -C ~/_t

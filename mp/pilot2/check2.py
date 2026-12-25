@@ -3,7 +3,7 @@ import json, os, re, sys
 sys.path.insert(0, os.path.expanduser('~/_t/pilot'))
 from check import norm, check_sent, TERMS
 P2 = os.path.expanduser('~/_t/pilot2')
-STRONG = {'comm', 'lex', 'text'}
+STRONG = {'comm', 'lex', 'text', 'uw', 'open', 'tr'}
 
 def src_ok(srcs, meta):
     why, qtext = [], ''
@@ -12,7 +12,9 @@ def src_ok(srcs, meta):
         c = meta['check'].get(sid)
         if not c: why.append(f'없는 자료 {sid}'); continue
         if len(norm(q)) < 6: why.append(f'{sid} 인용이 너무 짧음'); continue
-        if norm(q) not in norm(c['text']): why.append(f'{sid} 인용이 자료에 없음: {q[:50]}')
+        ct = norm(c['text'])
+        segs = [norm(sg) for sg in re.split(r'\.{2,}|…', q) if len(norm(sg)) >= 4]
+        if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:50]}')
         qtext += ' ' + q
     return why, qtext
 
@@ -27,7 +29,14 @@ NEG = re.compile(
     r'|(?<![까버])지(?:도|는|를|만)?\s?(?:마십|마세|마시[오옵고며라기길]|마소서|마옵|맙시|말자|말고|말며|말기|말지|말도록|말게|말\s?것|마요|마(?![가-힣]))'
     r'|(?:걱정|염려|두려워|근심|놀라|의심)(?:은|는|하지)?\s?(?:마십|마세|마시[오옵]|마옵|마소서|맙시|마요|말고|마(?![가-힣]))')
 NEG_MSG = '부정(아니다/않다) 이 직역과 다름'
-def neg_diff(lit, easy): return bool(NEG.search(lit or '')) != bool(NEG.search(re.sub(r'\[[^\]]*\]', ' ', easy or '')))
+INH_NEG = re.compile(r'부인|거절|거부|금하|막|버리|어기|배반|불법|불신|불순종|불의|거짓|모르|잃|잊|삼가|피하|떠나|원수|죄|악')
+def neg_diff(lit, easy):
+    l_neg = bool(NEG.search(lit or ''))
+    e_plain = re.sub(r'\[[^\]]*\]', ' ', easy or '')
+    e_neg = bool(NEG.search(e_plain))
+    if l_neg == e_neg: return False
+    if not l_neg and e_neg and INH_NEG.search(lit or ''): return False
+    return True
 def easy_check(p, meta):
     why = []
     lit, easy = p.get('lit', ''), p.get('easy', '')

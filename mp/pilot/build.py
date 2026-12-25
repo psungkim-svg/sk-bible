@@ -13,6 +13,9 @@ SRC = [  # (id, 폴더, 이름)
     ('tyndale', 'ha', 'Tyndale'), ('calvincommentaries', 'ha', 'Calvin'), ('luther', 'ha', 'Luther'),
     ('barnes', 'ha', 'Barnes'), ('john-gill', 'ha', 'Gill'), ('adam-clarke', 'ha', 'Clarke'),
     ('jamieson-fausset-brown', 'ha', 'JFB'),
+    ('matthew-henry', 'ha', 'Matthew Henry'),
+    ('tsk', 'ha', 'Treasury of Scripture Knowledge'),
+    ('easton', 'ha', 'Easton 성경 사전'),
 ]
 CAP = 7000   # 주석 하나에서 줄 글자 수 (너무 길면 AI 가 앞부분만 봄)
 
