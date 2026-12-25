@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
 set -e
-mkdir -p ~/_t
-printf '%s' "$LAB_KEY" > ~/_t/lab.key
-printf '%s' "$GROQ_KEY" > ~/_t/groq.key
-printf '%s' "$OR_KEY" > ~/_t/or.key
-chmod 600 ~/_t/lab.key ~/_t/groq.key ~/_t/or.key
-ln -sfn "$GITHUB_WORKSPACE" ~/sk-bible
-bash mp/restore.sh
+ln -sfn "$PWD" ~/sk-bible
+export GROQ_API_KEY="${GROQ_API_KEY:-$GROQ_KEY}"
+mkdir -p ~/_t/pilot ~/_t/pilot2 ~/_t/arch
+printf '%s' "${INTO_LAB_HASH2:-$LAB_KEY}" > ~/_t/lab.key
+printf '%s' "${GROQ_API_KEY:-$GROQ_KEY}" > ~/_t/groq.key
+rm -f ~/_t/pilot2/cache/skip.json
+REL=https://github.com/psungkim-svg/sk-bible/releases/download/mp-data
+for a in msrc_data msrc_extra uw; do
+  [ -s ~/_t/arch/$a.tar.xz ] || curl -sSfL -o ~/_t/arch/$a.tar.xz "$REL/$a.tar.xz"
+done
+[ -f ~/_t/pilot2/prod/sent.json ] || { curl -sSfL -o /tmp/mp_state.tar.xz "$REL/mp_state.tar.xz" && tar -xJf /tmp/mp_state.tar.xz -C ~/_t; }
+cp -f ~/sk-bible/mp/restore.py ~/_t/
+cp -rf ~/sk-bible/mp/pilot/* ~/_t/pilot/
+cp -rf ~/sk-bible/mp/pilot2/* ~/_t/pilot2/
+python3 ~/_t/restore.py
 
+cd ~/_t/pilot2
 python3 -u - <<'PY'
 import sys, os, json, time
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0, 'mp'); sys.path.insert(0, 'mp/pilot2')
-sys.path.insert(0, 'mp/pilot')
-import restore
-restore.ensure()
 import prod as P
 
 sample_gs = [
