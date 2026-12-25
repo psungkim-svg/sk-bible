@@ -316,14 +316,13 @@ def final(b, c, v):
     tot = len(res); bad = sum(1 for r in res if not ok(r))
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
     prod_p = f'{P2}/prod/{k}.json'
-    if not (card['sum'] or card['parts']) and os.path.exists(prod_p):
-        print(f'  새 카드 빈칸 → 기존 카드 유지 {k}', flush=True)
+    bak_p = f'{P2}/prod/{k}.bak.json'
+    if not (card['sum'] or card['parts']) and os.path.exists(bak_p):
+        print(f'  새 카드 빈칸 → 기존 카드 복원 {k}', flush=True)
+        os.replace(bak_p, prod_p)
         return load(prod_p)
+    if os.path.exists(bak_p): os.remove(bak_p)
     save(prod_p, card)
-    if os.path.exists(f'{P2}/prod/sent.json'):
-        st = set(load(f'{P2}/prod/sent.json'))
-        if k in st:
-            st.discard(k); save(f'{P2}/prod/sent.json', sorted(st))
     return card
 
 def upload(b, c):
@@ -443,11 +442,16 @@ def rewrite_defect_group(b, c, vs):
         valid_vs.append(v)
     if not valid_vs:
         rew_add([f'{b}_{c}_{v}' for v in vs]); return 'ok'
-    # 새 카드가 검사를 통과해 final() 될 때까지 기존 prod/{k}.json 은 지우지 않고 보존 (6번 안전 규칙)
+    # 기존 prod/{k}.json 은 .bak.json 으로 백업해 두고 sent 에서 빼서 judge_loop 가 새 초안을 검사하게 함
+    sent = set(sent_set())
     for v in valid_vs:
         k = f'{b}_{c}_{v}'
+        if os.path.exists(f'{P2}/prod/{k}.json'):
+            os.replace(f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json')
         for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
             if os.path.exists(fn): os.remove(fn)
+        sent.discard(k)
+    save(f'{P2}/prod/sent.json', sorted(sent))
     r = write_one_group(b, c, valid_vs)
     if r == 'ok':
         rew_add([f'{b}_{c}_{v}' for v in valid_vs])
@@ -558,19 +562,8 @@ if __name__ == '__main__':
     order = [(b, c) for b in range(39, 66) for c in range(1, len(KB[b]) + 1)]
     while True:
         st = 'done'
-        # 6. 최우선: n[0]==0 44장(p1) 먼저 다시 쓰기
-        p1_gs = defect_groups('p1')
-        if p1_gs and WID != 'or':
-            for b, c, vs in p1_gs:
-                tick()
-                print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [빈카드 재작성] {b}_{c} {vs}', flush=True)
-                st = rewrite_defect_group(b, c, vs)
-                if st in ('quota', 'busy'): break
-                if st == 'fail': nap(20)
-            if st in ('quota', 'busy'):
-                nap(180); continue
-        # 1단계(A 라벨) 진행 + 반쪽 카드(p2) 병행
-        p2_gs = defect_groups('p2')
+        # 6. 마 1~23장 기존 카드 재작성: 빈칸(0문장, p1) 먼저 -> 나머지(p2) 순서로 1단계 신규 작성과 번갈아 처리
+        p2_gs = defect_groups('p1') + defect_groups('p2')
         p2_idx = 0
         a_written = 0
         for b, c in order:
@@ -591,7 +584,7 @@ if __name__ == '__main__':
                 if st == 'ok':
                     a_written += 1
                     # A 묶음 2개마다 반쪽 카드(p2) 1묶음 병행 재작성
-                    if WID != 'or' and a_written % 2 == 0 and p2_idx < len(p2_gs):
+                    if WID != 'or' and p2_idx < len(p2_gs):
                         db, dc, dvs = p2_gs[p2_idx]; p2_idx += 1
                         print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [반쪽카드 병행] {db}_{dc} {dvs}', flush=True)
                         rewrite_defect_group(db, dc, dvs)
