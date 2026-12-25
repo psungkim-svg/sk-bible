@@ -3,7 +3,7 @@ import json, os, subprocess, sys, time
 P = os.path.expanduser('~/_t/pilot'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 GOOD = os.environ.get('GOOD', 'gemini-3-flash-preview,gemini-3.8-flash,gemini-3.6-flash').split(',')
 def lab(sys_, inp, models, mx=12000, effort='medium', tag='x'):
-    body = {'step': 'lab-raw', 'q': 'x', 'sys': sys_, 'input': inp, 'max': mx, 'effort': effort, 'models': models, 'stream': os.environ.get('STREAM') == '1'}
+    body = {'step': 'lab-raw', 'q': 'x', 'sys': sys_, 'input': inp, 'max': mx, 'effort': effort, 'models': models, 'stream': os.environ.get('STREAM', '1') == '1'}
     f = f'{P}/.cache/req/{tag}.json'; os.makedirs(f'{P}/.cache/req', exist_ok=True); open(f, 'w').write(json.dumps(body, ensure_ascii=False))
     t = time.time()
     r = subprocess.run(['curl', '-s', '--max-time', '620', '-X', 'POST', 'https://sk-bible.psungkim.workers.dev/api/ask', '-H', 'content-type: application/json',
