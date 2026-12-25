@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
@@ -324,7 +324,7 @@ def write_group(b, c, vs, model):
     txt, metas = G.build_group(b, c, vs); g = gtag(b, c, vs)
     open(f'{P2}/ing/{g}.txt', 'w').write(txt)
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
-    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='high', tag='p_' + g)
+    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='medium', tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
     if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
         out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}
@@ -374,16 +374,20 @@ def run_prog_checks(b, c, vs):
         except Exception as e: print('  검사 오류', v, type(e).__name__, e, flush=True)
 
 def write_one_group(b, c, g):
-    need = [v for v in g if not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json')]
-    if need:
+    for attempt in range(2):
+        need = [v for v in g if not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json')]
+        if not need: break
         cl = f'{P2}/ing/{gtag(b, c, g)}.claim'
         if os.path.exists(cl) and time.time() - os.path.getmtime(cl) < 1800 and open(cl).read() != WID: return 'claimed'
-        r = write_any(b, c, g, cl)
+        r = write_any(b, c, need, cl)
         try: os.remove(cl)
         except Exception: pass
-        if r in ('quota', 'busy', 'fail'): return r
+        if r == 'quota': return r
+        if r in ('busy', 'fail') and attempt == 0:
+            time.sleep(5); continue
+        if r in ('busy', 'fail'): return r
     run_prog_checks(b, c, g)
-    return 'ok'
+    return 'ok' if all(os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json') for v in g) else 'fail'
 
 _LIVE_CHAP = {}
 def live_chap(b, c):

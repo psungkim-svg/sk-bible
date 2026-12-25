@@ -19,7 +19,6 @@ python3 ~/_t/restore.py
 cd ~/_t/pilot2
 python3 -u - <<'PY'
 import sys, os, json, time
-from concurrent.futures import ThreadPoolExecutor
 import prod as P
 
 sample_gs = [
@@ -39,56 +38,49 @@ print(f"=== 30-CARD SAMPLE TEST START: {len(sample_gs)} groups, {total_vs} verse
 
 for b, c, vs in sample_gs:
     for v in vs:
-        for suf in ('.json', '.prog.json', '.j1.json', '.j2.json', '.final.json'):
-            p = f'{P.P2}/outp/{b}_{c}_{v}{suf}'
-            if os.path.exists(p): os.remove(p)
+        for d_ in (f'{P.P2}/outp', f'{P.P2}/prod'):
+            for suf in ('.json', '.prog.json', '.j1.json', '.j2.json', '.final.json'):
+                p = f'{d_}/{b}_{c}_{v}{suf}'
+                if os.path.exists(p): os.remove(p)
 
-def _w(args):
-    idx, (b, c, vs) = args
-    models = P.GOOD[idx % len(P.GOOD):] + P.GOOD[:idx % len(P.GOOD)]
-    for m in models:
-        r = P.write_group(b, c, vs, m)
-        if r == 'ok': return (idx, b, c, vs, 'ok')
-        if r == 'quota': continue
-    return (idx, b, c, vs, 'fail')
-
-with ThreadPoolExecutor(2) as ex:
-    for idx, b, c, vs, res in ex.map(_w, enumerate(sample_gs, 1)):
-        print(f"  [{idx}/{len(sample_gs)}] Group {b}_{c} {vs} -> {res}", flush=True)
+for idx, (b, c, vs) in enumerate(sample_gs, 1):
+    print(f"[{idx}/{len(sample_gs)}] Writing group {b}_{c} {vs}...", flush=True)
+    r = P.write_one_group(b, c, vs)
+    print(f"  -> write_one_group result: {r}", flush=True)
 
 by_chap = {}
+all_written_tuples = []
 for b, c, vs in sample_gs:
-    by_chap.setdefault((b, c), []).extend(vs)
+    got_vs = [v for v in vs if os.path.exists(f'{P.P2}/outp/{b}_{c}_{v}.prog.json')]
+    if got_vs:
+        by_chap.setdefault((b, c), []).extend(got_vs)
+        for v in got_vs: all_written_tuples.append((b, c, v))
 
-print("=== RUNNING J1 (gemma-4-31b-it + BACKUP, effort=low, par=2) ===", flush=True)
+print(f"=== RUNNING J1 (gemma-4-31b-it + BACKUP, effort=low, par=2) ON {len(all_written_tuples)} VERSES ===", flush=True)
 for (b, c), vs in by_chap.items():
     P.jrun_j1(b, c, vs, P.LIGHT + P.BACKUP, 24000, chunk=15, par=2, tries=3, effort="low")
 
-print("=== RUNNING J2 (Groq Qwen / GPT-OSS + Qwen Recheck, chunk=22) ===", flush=True)
-for (b, c), vs in by_chap.items():
-    for _ in range(3):
-        if P.jrun(b, c, vs, 'j2', P.SECOND + P.BACKUP, 16000, chunk=22, par=1, tries=3, slp=2):
-            break
-        time.sleep(5)
-    for v in vs:
-        if P.ready(b, c, v):
-            P.final(b, c, v)
+print(f"=== RUNNING J2 (Groq Qwen / GPT-OSS + Qwen Recheck, chunk=22) ON {len(all_written_tuples)} VERSES ===", flush=True)
+P.jrun_j2_multi(all_written_tuples)
+
+for b, c, v in all_written_tuples:
+    P.finalize_verse_if_ready(b, c, v)
 
 fin = 0
 empty_sum = 0; empty_bg = 0; empty_flow = 0; empty_parts = 0
 tot_n0 = 0; tot_n1 = 0
 sum_cnts = []; bg_cnts = []; flow_cnts = []
-cards_push = []
+fin_keys = []
 
 for b, c, vs in sample_gs:
     for v in vs:
-        fp = f'{P.P2}/outp/{b}_{c}_{v}.final.json'
+        fp = f'{P.P2}/prod/{b}_{c}_{v}.json'
         if not os.path.exists(fp):
             print(f"  [MISS] {b}_{c}_{v} not finalized", flush=True)
             continue
         fin += 1
+        fin_keys.append((b, c, v))
         fc = json.load(open(fp))
-        cards_push.append(fc)
         s_cnt = len(fc.get('sum') or [])
         b_cnt = len(fc.get('bg') or [])
         f_cnt = len(fc.get('flow') or [])
@@ -102,7 +94,7 @@ for b, c, vs in sample_gs:
         tot_n0 += n0; tot_n1 += n1
         print(f"  Card {b}_{c}_{v}: n={n0}/{n1} | sum={s_cnt} bg={b_cnt} flow={f_cnt} parts={p_cnt}", flush=True)
 
-print("\n=== 30-CARD SAMPLE FINAL REPORT (32 finalized cards) ===")
+print(f"\n=== 30-CARD SAMPLE FINAL REPORT ({fin} finalized cards) ===")
 print(f"Total finalized sample cards: {fin}")
 if fin > 0:
     print(f"Empty 말씀의 깊은 이해 (sum): {empty_sum}/{fin} ({empty_sum*100/fin:.1f}%) | avg sents: {sum(sum_cnts)/fin:.2f}")
@@ -111,6 +103,8 @@ if fin > 0:
     print(f"Empty 토막 (parts):          {empty_parts}/{fin} ({empty_parts*100/fin:.1f}%)")
     print(f"Average surviving sentences n[0]/n[1]: {tot_n0/fin:.1f} / {tot_n1/fin:.1f} ({tot_n0*100/max(1,tot_n1):.1f}%)")
     if empty_sum/fin <= 0.20 and empty_bg/fin <= 0.20 and empty_flow/fin <= 0.20:
-        print("SAMPLE TARGET MET (all 3 sections <= 20% empty)! Uploading 32 repaired p1 cards to server...")
-        P.push(cards_push)
+        print("SAMPLE TARGET MET (all 3 sections <= 20% empty)! Uploading repaired p1 cards to server...")
+        for (b, c) in sorted(by_chap.keys()):
+            P.upload(b, c)
+        print("Uploaded repaired sample p1 cards to server!", flush=True)
 PY
