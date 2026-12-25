@@ -126,9 +126,9 @@ export function updatedNotice(): { version: string; items: [string, string[]][] 
 export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
-  { v: '2.1.21', d: '2026-12-25', items: [
+  ['2.1.21', [
     '구절을 열 때 💡 말씀 풀이와 📜 원문 해석이 처음에는 닫혀 있도록 변경 (원하는 항목을 눌러서 펼침)',
-  ] },
+  ]],
   ['2.1.20', [
     '💡 말씀 풀이: 첫 칸 제목을 "핵심 요약"에서 "말씀의 깊은 이해"로 바꿈',
   ]],
