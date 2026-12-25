@@ -37,8 +37,11 @@ def call(model, sys_, inp, mx=12000, effort='medium', t=600):
     for k in range(4):
         o, err = _call(model, sys_, inp, mx, effort, t)
         if _is_rpd(err): skip_add(model); return None, err
+        if o is not None: return o, err
+        if 'temporarily rate-limited' in (err or '').lower() and k < 3:
+            time.sleep(8 * (k + 1)); continue
         m = re.search(r'try again in ([\d.]+)s', err or '')
-        if o is not None or not m or float(m.group(1)) > 90: return o, err
+        if not m or float(m.group(1)) > 90: return o, err
         time.sleep(float(m.group(1)) + 2)
     return o, err
 def _call(model, sys_, inp, mx=12000, effort='medium', t=600):

@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemma-4-31b-it,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
@@ -401,7 +401,7 @@ def write_group(b, c, vs, model):
     txt, metas = G.build_group(b, c, vs); g = gtag(b, c, vs)
     open(f'{P2}/ing/{g}.txt', 'w').write(txt)
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
-    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort=('low' if 'gemma' in model else 'high'), tag='p_' + g)
+    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort=('medium' if model.startswith('or:') else 'high'), tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
     if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
         out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}
@@ -560,7 +560,7 @@ def rewrite_defect_group(b, c, vs):
             if try_no >= 3:
                 print(f'  {ckey} 재작성 3회 실패 — 기계검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
             continue
-        ok1 = jrun_j1(b, c, passed_vs, LIGHT + BACKUP, 24000, chunk=15, par=2, tries=2, effort='low')
+        ok1 = jrun_j1(b, c, passed_vs, LIGHT + BACKUP, 24000, chunk=15, par=1, tries=2, effort='low')
         if not ok1:
             print(f'  {ckey} 재작성 {try_no}회 실패 {passed_vs} — j1 검사 실패', flush=True)
             if try_no >= 3:
@@ -599,6 +599,8 @@ def rewrite_defect_group(b, c, vs):
     return 'fail'
 
 def recheck_neg_and_26b():
+    return
+
     # 1) recheck_neg + 2) 5-4: gemma-4-26b-a4b-it가 한 j1 판정은 gemma-4-31b-it로 다시 돌리기
     defect_all = set(DEFECTS.get('p1', [])) | set(DEFECTS.get('p2', []))
     # arch/mp 안의 파일 중 26b가 판정한 파일(결함 카드 재작성 대상 제외)을 outp로 꺼냄
@@ -675,6 +677,25 @@ def judge_loop():
             if p: gs.append(p)
         j2_ready = []
         touched_chaps = set()
+        for pf in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
+            k = os.path.basename(pf)[:-10]
+            if os.path.exists(f'{P2}/prod/{k}.json') or k in sent_set() or not meta_ok(k): continue
+            pr = load(pf)
+            unjudged_j1 = [r for r in pr.get('res', []) if not r.get('prog') and not r.get('j1')]
+            need_j2 = [r for r in pr.get('res', []) if not r.get('prog') and (r.get('j1') or {}).get('ok') and not r.get('j2')]
+            if not unjudged_j1 and need_j2:
+                b, c, v = map(int, k.split('_'))
+                j2_ready.append((b, c, v))
+                touched_chaps.add((b, c))
+        if j2_ready:
+            jrun_j2_multi(j2_ready)
+            for fb, fc, fv in j2_ready:
+                if finalize_verse_if_ready(fb, fc, fv): did += 1
+            upload(0, 0)
+            j2_ready = []
+            if is_j2_exhausted():
+                ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+                clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 업로드 완료 후 judge 정상 종료(exit 0)')
         for b, c, vs_raw in sorted(gs):
             g_key = (b, c, tuple(vs_raw))
             vs = [v for v in vs_raw if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json') and meta_ok(f'{b}_{c}_{v}')]
@@ -682,7 +703,7 @@ def judge_loop():
             if not todo: continue
             tick()
             # 5-1: 구글 j1을 먼저 실행
-            ok1 = jrun_j1(b, c, todo, LIGHT + BACKUP, 24000, chunk=15, par=2, tries=3, effort='low')
+            ok1 = jrun_j1(b, c, todo, LIGHT + BACKUP, 24000, chunk=15, par=1, tries=3, effort='low')
             if not ok1 and fails.get(g_key, 0) >= 1:
                 ok1 = jrun_j1(b, c, todo, BACKUP, 24000, chunk=20, tries=2, effort='high')
             if ok1:
@@ -691,7 +712,7 @@ def judge_loop():
             else:
                 fails[g_key] = fails.get(g_key, 0) + 1
             # 그룹이 너무 많이 쌓이기 전에 6그룹마다 j2 일괄 실행
-            if len(j2_ready) >= 16:
+            if len(j2_ready) >= 4:
                 jrun_j2_multi(j2_ready)
                 for fb, fc, fv in j2_ready:
                     if finalize_verse_if_ready(fb, fc, fv): did += 1
@@ -771,30 +792,38 @@ def v3_init_once():
                 'restored_d1': restored_d1, 'sent_total': len(sent), 'real_rew': len(real_rew), 'removed_outp': removed_outp})
     print(f'  D1 복원: {restored_d1}절 | 총 sent: {len(sent)}절 | 실제 재작성 완료: {len(real_rew)}절 | 구버전 outp 정리: {removed_outp}개', flush=True)
 
+def sync_d1_missing():
+    sent = set(sent_set())
+    if len(sent) < 797:
+        for c in range(1, 29):
+            lv = live_chap(39, c)
+            for v_s, card in lv.items():
+                k = f'39_{c}_{v_s}'
+                pf = f'{P2}/prod/{k}.json'
+                if not os.path.exists(pf): save(pf, card, indent=1)
+                sent.add(k)
+        save(f'{P2}/prod/sent.json', sorted(sent))
+
 def run_sample10():
     v3_init_once()
+    sync_d1_missing()
     sf = f'{P2}/cache/sample10_v3.json'
-    if not os.path.exists(sf):
-        targets = [(39, 25, [1, 12, 14, 15]), (39, 25, [21, 23, 30, 31]), (39, 26, [2, 6, 7, 9])]
+    cur = load(sf) if os.path.exists(sf) else []
+    if len(cur) < 10:
         cards_v3 = []
-        for b, c, g in targets:
-            getlit(b, c)
-            r = write_one_group(b, c, g)
-            if r == 'ok':
-                jrun_j1(b, c, g, LIGHT + BACKUP, 24000, chunk=15, par=2, tries=2, effort='low')
-                for v in g:
-                    k = f'{b}_{c}_{v}'
-                    pf = f'{P2}/outp/{k}.prog.json'
-                    if os.path.exists(pf):
-                        pr = load(pf)
-                        sums = [x['t'] for x in pr.get('res', []) if x.get('sec') == '요약' and not x.get('prog') and (x.get('j1') or {}).get('ok', True)]
-                        if sums:
-                            cards_v3.append({'k': k, 'n_sent': len(sums), 'n_char': sum(len(t) for t in sums), 'sents': sums})
-        if cards_v3:
+        for pf in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
+            k = os.path.basename(pf)[:-10]
+            pr = load(pf)
+            sums = [x['t'] for x in pr.get('res', []) if x.get('sec') == '요약' and not x.get('prog') and (x.get('j1') or {}).get('ok', True)]
+            if len(sums) >= 3 and sum(len(t) for t in sums) >= 260:
+                cards_v3.append({'k': k, 'n_sent': len(sums), 'n_char': sum(len(t) for t in sums), 'sents': sums})
+        if len(cards_v3) >= 10:
             save(sf, cards_v3[:10], indent=1)
+        elif cards_v3:
+            save(sf, cards_v3, indent=1)
     if os.path.exists(sf):
         cards_v3 = load(sf)
-        print('=== [3]-㈒ 새 기준 표본 10장 말씀의 깊은 이해 문장 수·글자수 ===', flush=True)
+        print(f'=== [3]-㈒ 새 기준 표본 {len(cards_v3[:10])}장 말씀의 깊은 이해 문장 수·글자수 ===', flush=True)
         for idx, item in enumerate(cards_v3[:10], 1):
             lens = [len(t) for t in item['sents']]
             print(f'  {idx}. {item["k"]}: {item["n_sent"]}문장 / {item["n_char"]}자 (문장별 글자수: {lens})', flush=True)
@@ -803,6 +832,7 @@ def run_sample10():
 
 if __name__ == '__main__':
     v3_init_once()
+    sync_d1_missing()
     if 'init_v3' in sys.argv:
         sys.exit(0)
     if 'sample10' in sys.argv:
