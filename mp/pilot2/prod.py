@@ -72,6 +72,49 @@ def rew_set():
 def rew_add(ks):
     s = set(rew_set()) | set(ks)
     save(f'{P2}/prod/rewritten.json', sorted(s))
+def rew_remove(ks):
+    s = set(rew_set()) - set(ks)
+    save(f'{P2}/prod/rewritten.json', sorted(s))
+
+J2_EXH_F = f'{P2}/.cache/j2_exhausted.json'
+def mark_j2_exhausted():
+    now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+    day = now.strftime('%Y-%m-%d')
+    ts = now.strftime('%Y-%m-%d %H:%M:%S UTC')
+    if os.path.exists(J2_EXH_F):
+        try:
+            if load(J2_EXH_F).get('day') == day: return load(J2_EXH_F).get('ts', ts)
+        except Exception: pass
+    save(J2_EXH_F, {'day': day, 'ts': ts})
+    return ts
+
+def is_j2_exhausted():
+    now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+    day = now.strftime('%Y-%m-%d')
+    if all(is_skipped(m) for m in SECOND):
+        mark_j2_exhausted()
+        return True
+    if os.path.exists(J2_EXH_F):
+        try:
+            if load(J2_EXH_F).get('day') == day: return True
+            os.remove(J2_EXH_F)
+        except Exception: pass
+    return False
+
+def restore_unfinalized_baks():
+    restored = []
+    sent = set(sent_set())
+    for bf in glob.glob(f'{P2}/prod/*.bak.json'):
+        k = os.path.basename(bf)[:-9]
+        pf = f'{P2}/prod/{k}.json'
+        if not os.path.exists(pf):
+            os.replace(bf, pf)
+            sent.add(k)
+            restored.append(k)
+    if restored:
+        save(f'{P2}/prod/sent.json', sorted(sent))
+        rew_remove(restored)
+        print(f'  미완료 재작성 기존 카드 복원 {len(restored)}건: {restored[:8]}', flush=True)
 
 def is_target(b, c, v):
     if not LEVELS: return True
@@ -125,8 +168,19 @@ def pack(b, c):
     print(f'  묶어 보관 {b}_{c} 파일 {len(fs)}개', flush=True)
 
 DEADLINE = float(os.environ.get('DEADLINE', '0') or 0)
+def clean_exit(msg):
+    restore_unfinalized_baks()
+    try: upload(0, 0)
+    except Exception: pass
+    print(msg, flush=True)
+    sys.exit(0)
+
 def tick():
-    if DEADLINE and time.time() >= DEADLINE: print('시간 끝 → 다음 실행에서 이어서', flush=True); sys.exit(0)
+    if is_j2_exhausted() and 'judge' not in sys.argv:
+        ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+        clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 쓰기 멈추고 정상 종료(exit 0)')
+    if DEADLINE and time.time() >= DEADLINE:
+        clean_exit('시간 끝 → 통과 카드 확인 후 다음 실행에서 이어서(exit 0)')
 def nap(sec):
     tick()
     if DEADLINE: sec = min(sec, DEADLINE - time.time())
@@ -192,8 +246,12 @@ def _call_judge_chunk(sysj, part, models, mx, effort, tag, tries=2):
         if all(n in by for n in range(1, len(part) + 1)):
             return by, d
         print('  검사 실패', tag, f'{len(by)}/{len(part)}', json.dumps(d, ensure_ascii=False)[:400], flush=True)
-        if d.get('error') == '오늘 한도 다 씀': break
-    return None, {}
+        if d.get('error') == '오늘 한도 다 씀':
+            if str(tag).startswith('j2_'):
+                ts = mark_j2_exhausted()
+                print(f'  [j2 한도 소진] 오늘 한도 다 씀 (소진 시각: {ts})', flush=True)
+            break
+    return None, d if 'd' in locals() else {}
 
 def _save_judge_part(part, by, field, model_name):
     with LOCK:
@@ -266,6 +324,8 @@ def jrun_j2_multi(verse_tuples):
                 idx += len(part); success = True; break
         if not success:
             all_ok = False; break
+        if is_j2_exhausted():
+            all_ok = False; break
     return all_ok
 
 def finalize_verse_if_ready(b, c, v):
@@ -317,9 +377,11 @@ def final(b, c, v):
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
     prod_p = f'{P2}/prod/{k}.json'
     bak_p = f'{P2}/prod/{k}.bak.json'
-    if not (card['sum'] or card['parts']) and os.path.exists(bak_p):
-        print(f'  새 카드 빈칸 → 기존 카드 복원 {k}', flush=True)
+    if os.path.exists(bak_p) and (len(card['sum']) < 3 or not card['parts']):
+        print(f'  {b}_{c} ({k}) 재작성 실패 — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장, 기존 카드 복원)', flush=True)
         os.replace(bak_p, prod_p)
+        sent = set(sent_set()); sent.add(k); save(f'{P2}/prod/sent.json', sorted(sent))
+        rew_remove([k])
         return load(prod_p)
     if os.path.exists(bak_p): os.remove(bak_p)
     save(prod_p, card)
@@ -354,9 +416,13 @@ def write_group(b, c, vs, model):
         try: v = int(x.get('v', 0))
         except Exception: continue
         if v in vs:
-            # 4-1: 빈 칸 방지 — 요약·배경·흐름·토막이 비어 있으면 불완전 응답으로 간주
+            # 4-1 & [3]: 빈 칸 방지 및 말씀의 깊은 이해 분량(3~5문장, 300~600자) 확인
             if not (x.get('summary') and x.get('background') and x.get('flow') and x.get('parts')):
                 print(f'  빈 칸 있음 {b}_{c}_{v} ({d.get("model")}) → 다시 쓰기 대상', flush=True); continue
+            sum_list = [s for s in (x.get('summary') or []) if isinstance(s, dict) and (s.get('t') or '').strip()]
+            sum_chars = sum(len((s.get('t') or '').strip()) for s in sum_list)
+            if len(sum_list) < 3 or sum_chars < 260:
+                print(f'  깊은 이해 분량 미달 {b}_{c}_{v} ({len(sum_list)}문장/{sum_chars}자, {d.get("model")}) → 다시 쓰기 대상', flush=True); continue
             save(f'{P2}/outp/{b}_{c}_{v}.json', {'card': x, 'model': d.get('model'), 's': d['_s']}, indent=1); got.append(v)
     print(f'  {g} {d.get("model")} {d["_s"]}s 받은 절 {got}', flush=True)
     if not got: return 'fail'
@@ -364,15 +430,19 @@ def write_group(b, c, vs, model):
     return 'ok'
 
 def write_any(b, c, g, cl):
-    # 7. GLM 속도 조절: 검사 대기열이 쌓이면 GLM 쓰기를 잠시 멈춰 검사 속도에 맞춤
-    if WID == 'or' or all(m.startswith('or:') for m in GOOD):
-        while pending_judge_count() >= 12:
-            print(f'  검사 대기열 {pending_judge_count()}절 → GLM 쓰기 잠시 멈춤(60s)', flush=True)
-            nap(60)
+    # [1]-㈎: 60초 무한 대기 제거 — 최대 30초 × 2회까지만 기다리고 대기열이 안 줄면 이 묶음을 건너뛰고 다음 장으로 이동
+    if WID in ('or', 'glm') or all(m.startswith('or:') for m in GOOD):
+        for _w in range(2):
+            if pending_judge_count() < 12: break
+            print(f'  검사 대기열 {pending_judge_count()}절 → 30초 대기 ({_w + 1}/2)', flush=True)
+            nap(30)
+        if pending_judge_count() >= 12:
+            print(f'  검사 대기열 {pending_judge_count()}절 → 대기 상한(30s×2) 도달, 이 묶음 건너뛰고 다음 장으로 이동', flush=True)
+            return 'skip_queue'
     res = []
     for m in GOOD:
         if m in SKIP or is_skipped(m): SKIP.add(m); continue
-        if m.startswith('or:') and pending_judge_count() >= 12: continue
+        if m.startswith('or:') and pending_judge_count() >= 12: return 'skip_queue'
         tick(); open(cl, 'w').write(WID)
         r = write_group(b, c, g, m)
         if r == 'ok': return 'ok'
@@ -398,7 +468,7 @@ def write_one_group(b, c, g):
         r = write_any(b, c, need, cl)
         try: os.remove(cl)
         except Exception: pass
-        if r == 'quota': return r
+        if r in ('quota', 'skip_queue'): return r
         if r in ('busy', 'fail') and attempt < 2:
             time.sleep(8 * (attempt + 1)); continue
         if r in ('busy', 'fail'): return r
@@ -426,7 +496,14 @@ def defect_groups(which):
             out.append((b, c, vs[i:i + 4]))
     return out
 
+CHAP_REW_TRIES = {}
 def rewrite_defect_group(b, c, vs):
+    ckey = f'{b}_{c}'
+    if CHAP_REW_TRIES.get(ckey, 0) >= 3:
+        return 'skip_chap'
+    if is_j2_exhausted():
+        print(f'  {ckey} 재작성 중단 — j2 한도 소진', flush=True)
+        clean_exit(f'j2 오늘 한도 다 씀 → 재작성 멈추고 정상 종료(exit 0)')
     lits_ok = set(getlit(b, c))
     valid_vs = []
     snap = DEFECTS.get('snap', {})
@@ -442,20 +519,46 @@ def rewrite_defect_group(b, c, vs):
         valid_vs.append(v)
     if not valid_vs:
         rew_add([f'{b}_{c}_{v}' for v in vs]); return 'ok'
-    # 기존 prod/{k}.json 은 .bak.json 으로 백업해 두고 sent 에서 빼서 judge_loop 가 새 초안을 검사하게 함
-    sent = set(sent_set())
+    CHAP_REW_TRIES[ckey] = CHAP_REW_TRIES.get(ckey, 0) + 1
+    try_no = CHAP_REW_TRIES[ckey]
+    # 초안 작성 전에는 기존 prod/{k}.json 과 sent.json 을 건드리지 않음 (실패 시 기존 카드 완벽 보존)
     for v in valid_vs:
+        k = f'{b}_{c}_{v}'
+        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
+            if os.path.exists(fn): os.remove(fn)
+    r = write_one_group(b, c, valid_vs)
+    if r != 'ok':
+        why = 'j2 한도 소진' if is_j2_exhausted() else ('모델 한도 소진' if r == 'quota' else ('검사 대기열 초과' if r == 'skip_queue' else f'초안/기계검사 실패({r})'))
+        print(f'  {ckey} 재작성 {try_no}회 실패 {valid_vs} — {why}', flush=True)
+        if try_no >= 3:
+            print(f'  {ckey} 재작성 3회 실패 — {why} (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+        return r
+    # 기계 검사(prog) 통과 문장 확인
+    passed_vs = []
+    for v in valid_vs:
+        k = f'{b}_{c}_{v}'
+        pr = load(f'{P2}/outp/{k}.prog.json')
+        tot_s = len(pr.get('res') or [])
+        bad_s = sum(1 for x in (pr.get('res') or []) if x.get('prog'))
+        sum_ok = sum(1 for x in (pr.get('res') or []) if x.get('sec') == '요약' and not x.get('prog'))
+        if sum_ok < 3:
+            print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — 기계검사 탈락 {bad_s}/{tot_s} (깊은이해 생존 {sum_ok}문장)', flush=True)
+        else:
+            passed_vs.append(v)
+    if not passed_vs:
+        if try_no >= 3:
+            print(f'  {ckey} 재작성 3회 실패 — 기계검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+        return 'fail'
+    # 기계 검사를 통과한 절만 기존 prod 카드를 .bak.json 으로 백업하고 judge_loop 대상에 등록
+    sent = set(sent_set())
+    for v in passed_vs:
         k = f'{b}_{c}_{v}'
         if os.path.exists(f'{P2}/prod/{k}.json'):
             os.replace(f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json')
-        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
-            if os.path.exists(fn): os.remove(fn)
         sent.discard(k)
     save(f'{P2}/prod/sent.json', sorted(sent))
-    r = write_one_group(b, c, valid_vs)
-    if r == 'ok':
-        rew_add([f'{b}_{c}_{v}' for v in valid_vs])
-    return r
+    rew_add([f'{b}_{c}_{v}' for v in passed_vs])
+    return 'ok'
 
 def recheck_neg_and_26b():
     # 1) recheck_neg + 2) 5-4: gemma-4-26b-a4b-it가 한 j1 판정은 gemma-4-31b-it로 다시 돌리기
@@ -515,9 +618,18 @@ def judge_loop():
     recheck_neg_and_26b()
     ensure_meta()
     fails = {}
+    idle_rounds = 0
     while True:
         did = 0
         ensure_meta()
+        if is_j2_exhausted():
+            for f in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
+                k = os.path.basename(f)[:-10]
+                if not os.path.exists(f'{P2}/prod/{k}.json') and k not in sent_set():
+                    b, c, v = map(int, k.split('_'))
+                    if finalize_verse_if_ready(b, c, v): did += 1
+            ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+            clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 확인·업로드 후 judge 즉시 정상 종료(exit 0)')
         gs = []
         for f in glob.glob(f'{P2}/ing/*_*_*.txt'):
             p = parse_ing(f)
@@ -546,57 +658,77 @@ def judge_loop():
                     if finalize_verse_if_ready(fb, fc, fv): did += 1
                 upload(0, 0)
                 j2_ready = []
+                if is_j2_exhausted():
+                    ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+                    clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 업로드 완료 후 judge 정상 종료(exit 0)')
         if j2_ready:
             jrun_j2_multi(j2_ready)
             for fb, fc, fv in j2_ready:
                 if finalize_verse_if_ready(fb, fc, fv): did += 1
             upload(0, 0)
+            if is_j2_exhausted():
+                ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+                clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 업로드 완료 후 judge 정상 종료(exit 0)')
         for b, c in sorted(touched_chaps):
             try: pack(b, c)
             except Exception as e: print('  묶기 오류', e, flush=True)
-        if not did: nap(45)
+        if is_j2_exhausted():
+            ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
+            clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 통과 카드 업로드 완료 후 judge 정상 종료(exit 0)')
+        if not did:
+            idle_rounds += 1
+            if idle_rounds >= 4:
+                clean_exit('judge 대기열 없음 (유휴 4회) → 정상 종료(exit 0)')
+            nap(30)
+        else:
+            idle_rounds = 0
 
 if __name__ == '__main__':
     ensure_meta()
     if 'judge' in sys.argv: judge_loop()
+    tick()
     order = [(b, c) for b in range(39, 66) for c in range(1, len(KB[b]) + 1)]
-    while True:
-        st = 'done'
-        # 6. 마 1~23장 기존 카드 재작성: 빈칸(0문장, p1) 먼저 -> 나머지(p2) 순서로 1단계 신규 작성과 번갈아 처리
-        p2_gs = defect_groups('p1') + defect_groups('p2')
-        p2_idx = 0
-        a_written = 0
-        for b, c in order:
-            n = len(KB[b][c - 1])
-            if all(done(b, c, v) for v in range(1, n + 1)): continue
+    st = 'done'
+    # 6 & [2]: 마 1~23장 기존 카드 재작성 — 빈칸(0문장, p1) 먼저 -> 반쪽 카드(p2) 순서로 1단계 신규 작성과 1:1 교차 (장당 최대 3회 상한)
+    p2_gs = defect_groups('p1') + defect_groups('p2')
+    p2_idx = 0
+    a_written = 0
+    skip_q_streak = 0
+    for b, c in order:
+        n = len(KB[b][c - 1])
+        if all(done(b, c, v) for v in range(1, n + 1)): continue
+        tick()
+        vs = getlit(b, c)
+        if not vs: st = 'done'; break   # 직역이 아직 없는 장
+        gs = groups_a(b, c, vs)
+        if not gs: continue
+        print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} {b}_{c} (A묶음 {len(gs)}개)', flush=True)
+        for g in gs:
+            if all(done(b, c, v) for v in g): continue
             tick()
-            vs = getlit(b, c)
-            if not vs: st = 'done'; break   # 직역이 아직 없는 장
-            gs = groups_a(b, c, vs)
-            if not gs: continue
-            print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} {b}_{c} (A묶음 {len(gs)}개)', flush=True)
-            for g in gs:
-                if all(done(b, c, v) for v in g): continue
-                tick()
-                st = write_one_group(b, c, g)
-                if st in ('quota', 'busy'): break
-                if st == 'fail': nap(30); continue
-                if st == 'ok':
-                    a_written += 1
-                    # A 묶음 2개마다 반쪽 카드(p2) 1묶음 병행 재작성
-                    if WID != 'or' and p2_idx < len(p2_gs):
-                        db, dc, dvs = p2_gs[p2_idx]; p2_idx += 1
-                        print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [반쪽카드 병행] {db}_{dc} {dvs}', flush=True)
-                        rewrite_defect_group(db, dc, dvs)
+            st = write_one_group(b, c, g)
+            if st == 'skip_queue':
+                skip_q_streak += 1
+                break   # [1]-㈎: 이 묶음을 건너뛰고 다음 장으로 이동
+            skip_q_streak = 0
             if st in ('quota', 'busy'): break
-        # 만약 1단계 A절이 직역 대기 등으로 멈췄는데 p2(반쪽 카드)가 남아 있으면 이어서 진행
-        if st == 'done' and WID != 'or' and p2_idx < len(p2_gs):
-            for db, dc, dvs in p2_gs[p2_idx:]:
-                tick()
-                print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [반쪽카드 재작성] {db}_{dc} {dvs}', flush=True)
-                st = rewrite_defect_group(db, dc, dvs)
-                if st in ('quota', 'busy'): break
-        nxt = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).replace(hour=0 if GOOD[0].startswith('or:') else 8, minute=5, second=0, microsecond=0)
-        if nxt <= datetime.datetime.now(datetime.UTC).replace(tzinfo=None): nxt += datetime.timedelta(days=1)
-        wait = (nxt - datetime.datetime.now(datetime.UTC).replace(tzinfo=None)).total_seconds() if st == 'quota' else ((600 if GOOD[0].startswith('or:') else 180) if st == 'busy' else 1800)
-        print(f'쉼 {st} {int(wait/60)}분', flush=True); nap(wait)
+            if st == 'fail': nap(15); continue
+            if st == 'ok':
+                a_written += 1
+                # 신규 작성 1묶음마다 재작성 1묶음 교차 (장당 3회 초과 장은 자동 건너뜀)
+                while WID not in ('or', 'glm') and p2_idx < len(p2_gs):
+                    db, dc, dvs = p2_gs[p2_idx]; p2_idx += 1
+                    if CHAP_REW_TRIES.get(f'{db}_{dc}', 0) >= 3: continue
+                    print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [기존카드 재작성] {db}_{dc} {dvs}', flush=True)
+                    rst = rewrite_defect_group(db, dc, dvs)
+                    if rst != 'skip_chap': break
+        if st in ('quota', 'busy') or skip_q_streak >= 2: break
+    # 만약 1단계 A절이 직역 대기 등으로 멈췄는데 재작성 대상이 남아 있으면 장당 3회 상한 안에서 진행
+    if st == 'done' and WID not in ('or', 'glm') and p2_idx < len(p2_gs):
+        for db, dc, dvs in p2_gs[p2_idx:]:
+            tick()
+            if CHAP_REW_TRIES.get(f'{db}_{dc}', 0) >= 3: continue
+            print(f'{datetime.datetime.now(datetime.UTC).replace(tzinfo=None):%m-%d %H:%M} [기존카드 재작성] {db}_{dc} {dvs}', flush=True)
+            rst = rewrite_defect_group(db, dc, dvs)
+            if rst in ('quota', 'busy', 'skip_queue'): break
+    clean_exit(f'이번 실행 쓰기 마침 ({st}, WID={WID}) → 정상 종료(exit 0)')

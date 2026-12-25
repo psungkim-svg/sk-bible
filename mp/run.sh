@@ -25,4 +25,18 @@ python3 -u prod.py judge > run_judge.log 2>&1 &
 wait
 for f in run_he run_glm run_judge; do echo "===== $f"; cut -c1-300 $f.log | tail -60; cat $f.log >> ${f#run_}_all.log; done
 tail -c 300000 he_all.log > t && mv t he_all.log; tail -c 300000 glm_all.log > t && mv t glm_all.log; tail -c 300000 judge_all.log > t && mv t judge_all.log
-echo "올라간 절: $(python3 -c "import json;print(len(json.load(open('prod/sent.json'))))" 2>/dev/null)"
+python3 -u - <<'PY'
+import json, os, glob, re
+sent = set(json.load(open('prod/sent.json'))) if os.path.exists('prod/sent.json') else set()
+levels = json.load(open('levels.json')) if os.path.exists('levels.json') else {}
+a_total = sum(1 for v in levels.values() if v == 'A') or 3264
+a_done = sum(1 for k in sent if levels.get(k) == 'A')
+jlog = open('run_judge.log', errors='ignore').read() if os.path.exists('run_judge.log') else ''
+j2_ok = sum(1 for ln in jlog.splitlines() if re.search(r'^\s*j2\s+\S+', ln))
+j2_exh = json.load(open('.cache/j2_exhausted.json')) if os.path.exists('.cache/j2_exhausted.json') else {}
+print(f"올라간 절: {len(sent)}")
+print(f"[보고1] 오늘 올라간 절 수 (sent.json 기준): {len(sent)} (완료된 A 절: {a_done})")
+print(f"[보고2] 이번 실행 j2 검사 성공 건수: {j2_ok}")
+print(f"[보고3] j2 한도 소진 여부와 시각: {'소진 (' + j2_exh.get('ts','') + ')' if j2_exh else '미소진'}")
+print(f"[보고4] 남은 A 절 수 (3,264 - 완료된 A 절): {a_total - a_done} ({a_total} - {a_done})")
+PY
