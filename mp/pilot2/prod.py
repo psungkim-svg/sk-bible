@@ -236,7 +236,7 @@ def _call_judge_chunk(sysj, part, models, mx, effort, tag, tries=2):
         if h != head: lines += ['', h] if head else [h]; head = h
         lines.append(f'문장 {n} ' + tl[0]); lines += tl[1:]
     for t in range(tries):
-        if t: time.sleep(10 * t)
+        if t: time.sleep(30 * t)
         d = lab(sysj, '\n'.join(lines), models, mx=mx, effort=effort, tag=tag)
         od = d.get('out') if isinstance(d.get('out'), dict) else {}
         out = od.get('r') or od.get('v') or od.get('results')
