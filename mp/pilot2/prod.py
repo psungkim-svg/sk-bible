@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-4-hydrogen,gemini-3.6-flash,gemini-3.5-flash').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-helium', 'gemini-3.5-flash', 'gemini-3.6-flash']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
