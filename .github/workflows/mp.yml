@@ -18,8 +18,6 @@ permissions:
   actions: write      # 끝나면 다음 실행을 스스로 예약 (GitHub 정시 예약이 자주 빠져서)
 jobs:
   run:
-    # ⚠️ 12/25 사용자 지시로 생산 일시 정지 — A가 작업을 마치면 이 if 줄을 지우고 올려 재개
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
