@@ -8,7 +8,7 @@ from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는
 import buildg as G, check2 as C
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
-GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-4-hydrogen,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
+GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemma-4-31b-it,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
 LIGHT = ['gemma-4-31b-it']   # 구글 엄격 검사(j1) · stream 켜서 125초 끊김(524) 방지 (26B는 검사가 약해 제외)
 BACKUP = ['gemini-4-helium', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']   # gemma 가 두 번째에도 못 끝낸 묶음만 (15함정+실제탈락 100% 통과한 엄격 모델들)
 SECOND = ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b']   # 두 번째 검사관(j2): Qwen 다 쓰면 Groq GPT-OSS 120B (@cf 제외 — 앱 AI 한도 보호)
@@ -45,18 +45,19 @@ def meta_ok(k):
     except Exception: return False
 
 def ensure_meta():
-    have = {}
+    have = {}; cnt = 0
     for f in sorted(glob.glob(f'{P2}/ing/*_*_*.txt')):
         p = parse_ing(f)
         if not p: continue
         b, c, vs = p
         if all(meta_ok(f'{b}_{c}_{v}') for v in vs): continue
         if (b, c) not in have: have[(b, c)] = set(getlit(b, c))
-        if not have[(b, c)]: print('  직역을 못 받음 → 이번엔 검사 안 함', os.path.basename(f), flush=True); continue
+        if not have[(b, c)]: continue
         _, metas = G.build_group(b, c, vs)
         for x, mm in metas.items():
             if mm.get('lit'): save(f'{MD}/{b}_{c}_{x}.meta.json', mm)
-        print('  meta 다시 만듦', os.path.basename(f), flush=True)
+        cnt += 1
+    if cnt: print(f'  meta 다시 만듦 ({cnt}묶음)', flush=True)
 
 _SENT = [0, set()]
 def sent_set():
@@ -400,7 +401,7 @@ def write_group(b, c, vs, model):
     txt, metas = G.build_group(b, c, vs); g = gtag(b, c, vs)
     open(f'{P2}/ing/{g}.txt', 'w').write(txt)
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
-    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='high', tag='p_' + g)
+    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort=('low' if 'gemma' in model else 'high'), tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
     if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
         out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}
