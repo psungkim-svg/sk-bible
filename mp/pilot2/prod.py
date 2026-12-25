@@ -324,7 +324,7 @@ def write_group(b, c, vs, model):
     txt, metas = G.build_group(b, c, vs); g = gtag(b, c, vs)
     open(f'{P2}/ing/{g}.txt', 'w').write(txt)
     for x, m in metas.items(): save(f'{MD}/{b}_{c}_{x}.meta.json', m)
-    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='medium', tag='p_' + g)
+    d = lab(open(f'{P2}/sys_write2g.txt').read(), txt, [model], mx=30000, effort='high', tag='p_' + g)
     out = d.get('out') if isinstance(d.get('out'), dict) else None
     if isinstance(out, dict) and not isinstance(out.get('verses'), list) and (isinstance(out.get('parts'), list) or isinstance(out.get('summary'), list)):
         out = {'verses': [{**out, 'v': out.get('v') or vs[0]}]}
@@ -374,7 +374,7 @@ def run_prog_checks(b, c, vs):
         except Exception as e: print('  검사 오류', v, type(e).__name__, e, flush=True)
 
 def write_one_group(b, c, g):
-    for attempt in range(2):
+    for attempt in range(3):
         need = [v for v in g if not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json')]
         if not need: break
         cl = f'{P2}/ing/{gtag(b, c, g)}.claim'
@@ -383,8 +383,8 @@ def write_one_group(b, c, g):
         try: os.remove(cl)
         except Exception: pass
         if r == 'quota': return r
-        if r in ('busy', 'fail') and attempt == 0:
-            time.sleep(5); continue
+        if r in ('busy', 'fail') and attempt < 2:
+            time.sleep(8 * (attempt + 1)); continue
         if r in ('busy', 'fail'): return r
     run_prog_checks(b, c, g)
     return 'ok' if all(os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json') for v in g) else 'fail'

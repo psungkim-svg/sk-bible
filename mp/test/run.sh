@@ -18,93 +18,65 @@ python3 ~/_t/restore.py
 
 cd ~/_t/pilot2
 python3 -u - <<'PY'
-import sys, os, json, time
+import json, os, time
 import prod as P
 
-sample_gs = [
-  (39, 10, [4, 9, 33, 34]),
-  (39, 11, [1, 2, 7, 13]),
-  (39, 11, [14, 25, 26]),
-  (39, 12, [3, 4, 17, 18]),
-  (39, 12, [27, 48, 49]),
-  (39, 13, [5, 6, 9, 33]),
-  (39, 13, [34, 37, 38, 41]),
-  (39, 13, [42, 56]),
-  (39, 14, [4]),
-  (39, 15, [24, 35, 38]),
-]
-total_vs = sum(len(vs) for _, _, vs in sample_gs)
-print(f"=== 30-CARD SAMPLE TEST START: {len(sample_gs)} groups, {total_vs} verses ===", flush=True)
+p1_gs = P.defect_groups('p1')
+sample_gs = []
+tot_v = 0
+for b, c, vs in p1_gs:
+    sample_gs.append((b, c, vs))
+    tot_v += len(vs)
+    if tot_v >= 32: break
 
-for b, c, vs in sample_gs:
-    for v in vs:
-        for d_ in (f'{P.P2}/outp', f'{P.P2}/prod'):
-            for suf in ('.json', '.prog.json', '.j1.json', '.j2.json', '.final.json'):
-                p = f'{d_}/{b}_{c}_{v}{suf}'
-                if os.path.exists(p): os.remove(p)
-
+print(f"=== 30-CARD SAMPLE TEST START: {len(sample_gs)} groups, {tot_v} verses ===", flush=True)
+written_vs = []
 for idx, (b, c, vs) in enumerate(sample_gs, 1):
     print(f"[{idx}/{len(sample_gs)}] Writing group {b}_{c} {vs}...", flush=True)
-    r = P.write_one_group(b, c, vs)
-    print(f"  -> write_one_group result: {r}", flush=True)
-
-by_chap = {}
-all_written_tuples = []
-for b, c, vs in sample_gs:
-    got_vs = [v for v in vs if os.path.exists(f'{P.P2}/outp/{b}_{c}_{v}.prog.json')]
-    if got_vs:
-        by_chap.setdefault((b, c), []).extend(got_vs)
-        for v in got_vs: all_written_tuples.append((b, c, v))
-
-print(f"=== RUNNING J1 (gemma-4-31b-it + BACKUP, effort=low, par=2) ON {len(all_written_tuples)} VERSES ===", flush=True)
-for (b, c), vs in by_chap.items():
-    P.jrun_j1(b, c, vs, P.LIGHT + P.BACKUP, 24000, chunk=15, par=2, tries=3, effort="low")
-
-print(f"=== RUNNING J2 (Groq Qwen / GPT-OSS + Qwen Recheck, chunk=22) ON {len(all_written_tuples)} VERSES ===", flush=True)
-P.jrun_j2_multi(all_written_tuples)
-
-for b, c, v in all_written_tuples:
-    P.finalize_verse_if_ready(b, c, v)
-
-fin = 0
-empty_sum = 0; empty_bg = 0; empty_flow = 0; empty_parts = 0
-tot_n0 = 0; tot_n1 = 0
-sum_cnts = []; bg_cnts = []; flow_cnts = []
-fin_keys = []
-
-for b, c, vs in sample_gs:
+    r = P.rewrite_defect_group(b, c, vs)
+    print(f"  -> write result: {r}", flush=True)
     for v in vs:
-        fp = f'{P.P2}/prod/{b}_{c}_{v}.json'
-        if not os.path.exists(fp):
-            print(f"  [MISS] {b}_{c}_{v} not finalized", flush=True)
-            continue
-        fin += 1
-        fin_keys.append((b, c, v))
-        fc = json.load(open(fp))
-        s_cnt = len(fc.get('sum') or [])
-        b_cnt = len(fc.get('bg') or [])
-        f_cnt = len(fc.get('flow') or [])
-        p_cnt = len(fc.get('parts') or [])
-        sum_cnts.append(s_cnt); bg_cnts.append(b_cnt); flow_cnts.append(f_cnt)
-        if s_cnt == 0: empty_sum += 1
-        if b_cnt == 0: empty_bg += 1
-        if f_cnt == 0: empty_flow += 1
-        if p_cnt == 0: empty_parts += 1
-        n0, n1 = fc.get('n', [0, 0])
-        tot_n0 += n0; tot_n1 += n1
-        print(f"  Card {b}_{c}_{v}: n={n0}/{n1} | sum={s_cnt} bg={b_cnt} flow={f_cnt} parts={p_cnt}", flush=True)
+        if os.path.exists(f'{P.P2}/outp/{b}_{c}_{v}.prog.json'):
+            written_vs.append((b, c, v))
 
-print(f"\n=== 30-CARD SAMPLE FINAL REPORT ({fin} finalized cards) ===")
-print(f"Total finalized sample cards: {fin}")
-if fin > 0:
-    print(f"Empty 말씀의 깊은 이해 (sum): {empty_sum}/{fin} ({empty_sum*100/fin:.1f}%) | avg sents: {sum(sum_cnts)/fin:.2f}")
-    print(f"Empty 당시 배경 (bg):        {empty_bg}/{fin} ({empty_bg*100/fin:.1f}%) | avg sents: {sum(bg_cnts)/fin:.2f}")
-    print(f"Empty 앞뒤 흐름 (flow):      {empty_flow}/{fin} ({empty_flow*100/fin:.1f}%) | avg sents: {sum(flow_cnts)/fin:.2f}")
-    print(f"Empty 토막 (parts):          {empty_parts}/{fin} ({empty_parts*100/fin:.1f}%)")
-    print(f"Average surviving sentences n[0]/n[1]: {tot_n0/fin:.1f} / {tot_n1/fin:.1f} ({tot_n0*100/max(1,tot_n1):.1f}%)")
-    if empty_sum/fin <= 0.20 and empty_bg/fin <= 0.20 and empty_flow/fin <= 0.20:
-        print("SAMPLE TARGET MET (all 3 sections <= 20% empty)! Uploading repaired p1 cards to server...")
-        for (b, c) in sorted(by_chap.keys()):
-            P.upload(b, c)
-        print("Uploaded repaired sample p1 cards to server!", flush=True)
+print(f"\n=== RUNNING J1 (gemma-4-31b-it) ON {len(written_vs)} VERSES ===", flush=True)
+by_bc = {}
+for b, c, v in written_vs:
+    by_bc.setdefault((b, c), []).append(v)
+for (b, c), vs in sorted(by_bc.items()):
+    ok1 = P.jrun_j1(b, c, vs, P.LIGHT + P.BACKUP, 24000, chunk=15, par=2, tries=3, effort='low')
+    if not ok1:
+        ok1 = P.jrun_j1(b, c, vs, P.BACKUP, 24000, chunk=20, tries=2, effort='high')
+
+print(f"\n=== RUNNING J2 (Groq Qwen / GPT-OSS + Qwen Recheck, chunk=22) ON {len(written_vs)} VERSES ===", flush=True)
+P.jrun_j2_multi(written_vs)
+
+cards = []
+for b, c, v in written_vs:
+    if P.finalize_verse_if_ready(b, c, v):
+        k = f'{b}_{c}_{v}'
+        cards.append((k, P.load(f'{P.P2}/prod/{k}.json')))
+
+print(f"\n=== 30-CARD SAMPLE FINAL REPORT ({len(cards)} finalized cards) ===", flush=True)
+n_cards = max(1, len(cards))
+empty_sum = sum(1 for _, c in cards if not c.get('sum'))
+empty_bg = sum(1 for _, c in cards if not c.get('bg'))
+empty_flow = sum(1 for _, c in cards if not c.get('flow'))
+empty_parts = sum(1 for _, c in cards if not c.get('parts'))
+avg_sum = sum(len(c.get('sum') or []) for _, c in cards) / n_cards
+avg_bg = sum(len(c.get('bg') or []) for _, c in cards) / n_cards
+avg_flow = sum(len(c.get('flow') or []) for _, c in cards) / n_cards
+avg_n0 = sum((c.get('n') or [0,0])[0] for _, c in cards) / n_cards
+avg_n1 = sum((c.get('n') or [0,0])[1] for _, c in cards) / n_cards
+
+print(f"Total finalized sample cards: {len(cards)}", flush=True)
+print(f"Empty 말씀의 깊은 이해 (sum): {empty_sum}/{len(cards)} ({100*empty_sum/n_cards:.1f}%) | avg sents: {avg_sum:.2f}", flush=True)
+print(f"Empty 당시 배경 (bg):        {empty_bg}/{len(cards)} ({100*empty_bg/n_cards:.1f}%) | avg sents: {avg_bg:.2f}", flush=True)
+print(f"Empty 앞뒤 흐름 (flow):      {empty_flow}/{len(cards)} ({100*empty_flow/n_cards:.1f}%) | avg sents: {avg_flow:.2f}", flush=True)
+print(f"Empty 토막 (parts):          {empty_parts}/{len(cards)} ({100*empty_parts/n_cards:.1f}%)", flush=True)
+print(f"Average surviving sentences n[0]/n[1]: {avg_n0:.1f} / {avg_n1:.1f} ({100*avg_n0/max(1,avg_n1):.1f}%)", flush=True)
+
+if len(cards) >= 25 and (empty_sum/n_cards <= 0.20) and (empty_bg/n_cards <= 0.20) and (empty_flow/n_cards <= 0.20):
+    print("SAMPLE TARGET ACHIEVED (all 3 sections <= 20% empty)! Uploading rewritten p1 cards...", flush=True)
+    P.upload(0, 0)
 PY
