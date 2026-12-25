@@ -10,7 +10,7 @@ ln -sfn "$GITHUB_WORKSPACE" ~/sk-bible
 python3 -u - <<'PY'
 import sys, os, json, time
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0, 'mp/pilot2')
+sys.path.insert(0, 'mp'); sys.path.insert(0, 'mp/pilot2')
 sys.path.insert(0, 'mp/pilot')
 import restore
 restore.ensure()
