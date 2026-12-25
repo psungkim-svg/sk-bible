@@ -34,7 +34,7 @@ print(f"=== 30-CARD SAMPLE TEST START: {len(sample_gs)} groups, {total_vs} verse
 for b, c, vs in sample_gs:
     for v in vs:
         for suf in ('.json', '.prog.json', '.j1.json', '.j2.json', '.final.json'):
-            p = f'{P.OUT}/{b}_{c}_{v}{suf}'
+            p = f'{P.P2}/outp/{b}_{c}_{v}{suf}'
             if os.path.exists(p): os.remove(p)
 
 def _w(args):
@@ -76,7 +76,7 @@ cards_push = []
 
 for b, c, vs in sample_gs:
     for v in vs:
-        fp = f'{P.OUT}/{b}_{c}_{v}.final.json'
+        fp = f'{P.P2}/outp/{b}_{c}_{v}.final.json'
         if not os.path.exists(fp):
             print(f"  [MISS] {b}_{c}_{v} not finalized", flush=True)
             continue

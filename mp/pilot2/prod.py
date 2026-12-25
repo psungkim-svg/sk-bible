@@ -156,27 +156,53 @@ def groups_a(b, c, vs):
 LOCK = threading.Lock()
 
 def _expand_q(full_t, q, before=120, after=320):
-  if not full_t or not q: return q
-  if len(full_t) <= 500: return full_t.replace('\n', ' ')
-  seg = re.split(r'\.{2,}|…', str(q))[0].strip()
-  idx = full_t.lower().find(seg[:30].lower()) if len(seg) >= 10 else -1
-  if idx < 0: return str(q)
-  return full_t[max(0, idx - before):min(len(full_t), idx + len(str(q)) + after)].replace('\n', ' ')
+    if not full_t or not q: return q
+    if len(full_t) <= 500: return full_t.replace('\n', ' ')
+    seg = re.split(r'\.{2,}|…', str(q))[0].strip()
+    idx = full_t.lower().find(seg[:30].lower()) if len(seg) >= 10 else -1
+    if idx < 0: return str(q)
+    return full_t[max(0, idx - before):min(len(full_t), idx + len(str(q)) + after)].replace('\n', ' ')
 
 def _build_ent(b, c, v, i, r, meta):
-  nb = meta.get('lit_nb') or ['', '']
-  htxt = (meta['check'].get('H') or {}).get('text', '')[:220].replace('\n', ' ')
-  hdr = f'== {b}_{c}:{v} 직역: {meta["lit"]} | 앞절: {nb[0]} | 뒤절: {nb[1]} | 문단제목: {htxt}'
-  src_lines = []
-  for s in r.get('src') or []:
-    ck = meta['check'].get(str(s.get('s'))) or {}
-    eq = _expand_q(ck.get('text', ''), str(s.get('q', '')))
-    src_lines.append(f'   근거 [{ck.get("name", s.get("s"))}]: {eq}')
-  if r['sec'] == '쉬운':
-    tl = [f'[나 쉬운 풀이]: {r["t"]}', f'   직역 토막: {r["lit"]}'] + src_lines
-  else:
-    tl = [f'[가 {r["sec"]}]: {r["t"]}'] + src_lines
-  return (v, i, hdr, tl)
+    nb = meta.get('lit_nb') or ['', '']
+    htxt = (meta['check'].get('H') or {}).get('text', '')[:220].replace('\n', ' ')
+    hdr = f'== {b}_{c}:{v} 직역: {meta["lit"]} | 앞절: {nb[0]} | 뒤절: {nb[1]} | 문단제목: {htxt}'
+    src_lines = []
+    for s in r.get('src') or []:
+        ck = meta['check'].get(str(s.get('s'))) or {}
+        eq = _expand_q(ck.get('text', ''), str(s.get('q', '')))
+        src_lines.append(f'   근거 [{ck.get("name", s.get("s"))}]: {eq}')
+    if r['sec'] == '쉬운':
+        tl = [f'[나 쉬운 풀이]: {r["t"]}', f'   직역 토막: {r["lit"]}'] + src_lines
+    else:
+        tl = [f'[가 {r["sec"]}]: {r["t"]}'] + src_lines
+    return (f'{b}_{c}_{v}', i, hdr, tl)
+
+def _call_judge_chunk(sysj, part, models, mx, effort, tag, tries=2):
+    lines = []; head = None
+    for n, (k, i, h, tl) in enumerate(part, 1):
+        if h != head: lines += ['', h] if head else [h]; head = h
+        lines.append(f'문장 {n} ' + tl[0]); lines += tl[1:]
+    for t in range(tries):
+        if t: time.sleep(10 * t)
+        d = lab(sysj, '\n'.join(lines), models, mx=mx, effort=effort, tag=tag)
+        out = (d.get('out') or {}).get('r') if isinstance(d.get('out'), dict) else None
+        by = {int(x['i']): x for x in (out if isinstance(out, list) else []) if isinstance(x, dict) and str(x.get('i', '')).isdigit()}
+        if all(n in by for n in range(1, len(part) + 1)):
+            return by, d
+        print('  검사 실패', tag, f'{len(by)}/{len(part)}', json.dumps(d, ensure_ascii=False)[:400], flush=True)
+        if d.get('error') == '오늘 한도 다 씀': break
+    return None, {}
+
+def _save_judge_part(part, by, field, model_name):
+    with LOCK:
+        cache = {}
+        for n, (k, i, h, tl) in enumerate(part, 1):
+            if k not in cache: cache[k] = load(f'{P2}/outp/{k}.prog.json')
+            x = by[n]
+            ok_val = x.get('ok') is True or str(x.get('ok')).lower() == 'true'
+            cache[k]['res'][i][field] = {'ok': ok_val, 'why': '' if ok_val else str(x.get('why', '')), 'model': model_name}
+        for k, pr in cache.items(): save(f'{P2}/outp/{k}.prog.json', pr, indent=1)
 
 def jrun_j1(b, c, vs, models, mx=24000, chunk=16, par=1, tries=3, effort='low'):
     ents = []
