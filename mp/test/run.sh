@@ -6,6 +6,7 @@ printf '%s' "$GROQ_KEY" > ~/_t/groq.key
 printf '%s' "$OR_KEY" > ~/_t/or.key
 chmod 600 ~/_t/lab.key ~/_t/groq.key ~/_t/or.key
 ln -sfn "$GITHUB_WORKSPACE" ~/sk-bible
+bash mp/restore.sh
 
 python3 -u - <<'PY'
 import sys, os, json, time
