@@ -61,7 +61,7 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
     </div>
   );
   const body = (
-    <div className="study-body" key={v.join(',')}>
+    <div className="study-body" key={`${book}:${chapter}:${v.join(',')}`}>
       {/* 해설 탭: 번역 비교는 아래 버튼 안에 접어 둠 · 관련 구절 · 낱말 탭은 개역개정만 짧게 */}
       {tab !== 'explain' && (
         <div className="orig-kor">
@@ -402,14 +402,14 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
         <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
 
-      {/* v2.1.17 💡 말씀 풀이 — 미리 만든 카드가 있는 신약 절만 (한 절을 골랐을 때) · 펼쳐 둠 */}
+      {/* v2.1.21 💡 말씀 풀이 — 미리 만든 카드가 있는 신약 절만 (한 절을 골랐을 때) · 처음엔 닫혀 있음 */}
       {book >= 39 && verses.length === 1 && <MalsseumPuli book={book} chapter={chapter} verse={verses[0]} />}
 
       {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
-      {/* 📜 원문 해석 (신약) — 펼쳐 둠 · AI 없이 바로 · 인터넷 없이도 (v1.3.14) */}
+      {/* 📜 원문 해석 (신약) — 처음엔 닫혀 있음 · AI 없이 바로 · 인터넷 없이도 (v2.1.21) */}
       {hasGnt(book) && (
-        <Fold title="📜 원문 해석" note="헬라어 낱말 · 누르면 사전" open>
+        <Fold title="📜 원문 해석" note="헬라어 낱말 · 누르면 사전">
           <OrigBox book={book} chapter={chapter} verses={verses} kor={kor} />
         </Fold>
       )}
@@ -459,7 +459,7 @@ function MalsseumPuli({ book, chapter, verse }: { book: number; chapter: number;
   if (!c || !(c.parts?.length || c.sum?.length)) return null;
   const deb = (c.deb || []).filter(d => d.views?.length >= 2);
   return (
-    <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만" open>
+    <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만">
       <div className="mp">
         {!!c.sum?.length && <><div className="mp-h">말씀의 깊은 이해</div>{c.sum.map((x, i) => <MpSent key={i} x={x} />)}</>}
         {!!c.parts?.length && <div className="mp-h">토막으로 읽기</div>}
