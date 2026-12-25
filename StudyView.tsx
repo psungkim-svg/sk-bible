@@ -56,7 +56,7 @@ export default function StudyView({ data, book, chapter, verses, page, onClose, 
   const tabs = (
     <div className="seg study-tabs">
       <button className={tab === 'explain' ? 'on' : ''} onClick={() => setTab('explain')}>💡 해설</button>
-      <button className={tab === 'xref' ? 'on' : ''} onClick={() => setTab('xref')}>🔗 관련 구절</button>
+      <button className={tab === 'xref' ? 'on' : ''} onClick={() => setTab('xref')}>🔗 관련 성경 구절</button>
       <button className={tab === 'lex' ? 'on' : ''} onClick={() => setTab('lex')}>📚 낱말·인물</button>
     </div>
   );
@@ -398,7 +398,7 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
   return (
     <>
       {/* v2.1.6 🔗 관련 구절 — 해설 맨 위 접힌 칸 (사용자 요청) · 누르면 창으로 (보던 해설 그대로) */}
-      <Fold title="🔗 관련 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
+      <Fold title="🔗 관련 성경 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
         <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
 
@@ -715,7 +715,7 @@ function XrefTab({ data, book, chapter, verses, onOpen, openLabel, onTab }: { da
     setList(null); setErr(''); setOpen(null);
     getXrefs(book, chapter, cur)
       .then(l => { if (alive) setList(l); })
-      .catch(() => { if (alive) setErr(navigator.onLine ? '관련 구절 자료를 받지 못했습니다. 잠시 뒤 다시 열어 주세요.' : '처음 한 번은 인터넷이 필요합니다. (받은 뒤에는 인터넷 없이도 보입니다)'); });
+      .catch(() => { if (alive) setErr(navigator.onLine ? '관련 성경 구절 자료를 받지 못했습니다. 잠시 뒤 다시 열어 주세요.' : '처음 한 번은 인터넷이 필요합니다. (받은 뒤에는 인터넷 없이도 보입니다)'); });
     return () => { alive = false; };
   }, [book, chapter, cur]);
 
@@ -726,10 +726,10 @@ function XrefTab({ data, book, chapter, verses, onOpen, openLabel, onTab }: { da
           {verses.map(x => <button key={x} className={'chip' + (x === cur ? ' on' : '')} onClick={() => setCur(x)}>{chapter}:{x}</button>)}
         </div>
       )}
-      {!list && !err && <div className="busy"><div className="spinner small" /> 관련 구절을 찾는 중… {!xrefReady() && <span className="muted">(처음 한 번 약 {XREF_MB}MB)</span>}</div>}
+      {!list && !err && <div className="busy"><div className="spinner small" /> 관련 성경 구절을 찾는 중… {!xrefReady() && <span className="muted">(처음 한 번 약 {XREF_MB}MB)</span>}</div>}
       {err && <div className="ai-err">⚠️ {err}</div>}
-      {list && list.length === 0 && <div className="ai-err">관련 구절 없음</div>}
-      {list && list.length > 0 && <div className="local-head">{chapter}:{cur}절과 연결된 말씀 {list.length}곳 (많이 연결된 순서)</div>}
+      {list && list.length === 0 && <div className="ai-err">관련 성경 구절 없음</div>}
+      {list && list.length > 0 && <div className="local-head">관련 성경 구절 {list.length}곳 (많이 연결된 순서)</div>}
       {list?.map((x, i) => (
         <div key={i} className="ai-verse xref" onClick={() => setOpen(open === i ? null : i)}>
           <div className="ref">{xrefLabel(x)}</div>

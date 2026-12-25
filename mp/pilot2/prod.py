@@ -291,7 +291,7 @@ def final(b, c, v):
     k = f'{b}_{c}_{v}'; pr = json.load(open(f'{P2}/outp/{k}.prog.json')); meta = json.load(open(f'{MD}/{k}.meta.json'))
     raw = json.load(open(f'{P2}/outp/{k}.json')); res = pr['res']; ck = meta['check']
     ok = lambda r: not r['prog'] and r.get('j', {}).get('ok')
-    S = lambda r: [{'n': ck.get(str(s.get('s')), {}).get('name', str(s.get('s'))), 'q': str(s.get('q', ''))[:300]} for s in r.get('src') or []]
+    S = lambda r: [{'n': ck.get(str(s.get('s')), {}).get('name', str(s.get('s'))), 'q': str(s.get('q', ''))[:400]} for s in r.get('src') or []]
     T = lambda r: {'t': r['t'], 's': S(r)}
     card = {'sum': [T(r) for r in res if r['sec'] == '요약' and ok(r)], 'parts': [], 'bg': [T(r) for r in res if r['sec'] == '배경' and ok(r)],
             'flow': [T(r) for r in res if r['sec'] == '흐름' and ok(r)], 'deb': []}
@@ -315,7 +315,15 @@ def final(b, c, v):
         for p in card['parts']: p['warn'] = False
     tot = len(res); bad = sum(1 for r in res if not ok(r))
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
-    save(f'{P2}/prod/{k}.json', card)
+    prod_p = f'{P2}/prod/{k}.json'
+    if not (card['sum'] or card['parts']) and os.path.exists(prod_p):
+        print(f'  새 카드 빈칸 → 기존 카드 유지 {k}', flush=True)
+        return load(prod_p)
+    save(prod_p, card)
+    if os.path.exists(f'{P2}/prod/sent.json'):
+        st = set(load(f'{P2}/prod/sent.json'))
+        if k in st:
+            st.discard(k); save(f'{P2}/prod/sent.json', sorted(st))
     return card
 
 def upload(b, c):
@@ -435,14 +443,11 @@ def rewrite_defect_group(b, c, vs):
         valid_vs.append(v)
     if not valid_vs:
         rew_add([f'{b}_{c}_{v}' for v in vs]); return 'ok'
-    # 기존 prod/outp/sent 에서 지우고 새로 쓰기
-    sent = set(sent_set())
+    # 새 카드가 검사를 통과해 final() 될 때까지 기존 prod/{k}.json 은 지우지 않고 보존 (6번 안전 규칙)
     for v in valid_vs:
         k = f'{b}_{c}_{v}'
-        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json', f'{P2}/prod/{k}.json'):
+        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
             if os.path.exists(fn): os.remove(fn)
-        sent.discard(k)
-    save(f'{P2}/prod/sent.json', sorted(sent))
     r = write_one_group(b, c, valid_vs)
     if r == 'ok':
         rew_add([f'{b}_{c}_{v}' for v in valid_vs])

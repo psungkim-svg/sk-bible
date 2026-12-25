@@ -16,7 +16,8 @@ const ASSETS: Record<string, string> = {
   'data/nkrv.json': 'nkrv.json',
   'data/xref.json': 'xref.json',
   'data/geo.json': 'geo.json',     // 지도·인물 (Theographic CC BY-SA, Natural Earth)
-  'data/dict.json': 'dict.json',   // v1.10 지명(오늘날 이름)·단위·옛 말 사전 (앱 안에 · 인터넷 없이)
+  'data/dict.json': 'dict.json',
+  'data/mp-label.json': 'mp/pilot2/levels.json',   // v1.10 지명(오늘날 이름)·단위·옛 말 사전 (앱 안에 · 인터넷 없이)
   'sw-extra.js': 'sw-extra.js',   // 서비스 워커 덧붙임 (업데이트 버튼)   // 관련 구절 (OpenBible.info, CC BY)
   'icons/icon-192.png': 'icon-192.png',
   'icons/icon-512.png': 'icon-512.png',
@@ -108,7 +109,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,json}'],
-        globIgnores: ['version.json', 'data/tr-*.json', 'data/kb/*.json', 'data/kheads.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
+        globIgnores: ['version.json', 'data/mp-label.json', 'data/tr-*.json', 'data/kb/*.json', 'data/kheads.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
         // v1.3.15: 원문 자료(약 11MB)는 미리 받지 않고, 처음 볼 때 받아서 폰에 저장 (업데이트가 빨리 끝나도록)
         runtimeCaching: [{
           urlPattern: ({ url }) => url.pathname.startsWith('/data/gnt/') || url.pathname.startsWith('/data/gntw/'),

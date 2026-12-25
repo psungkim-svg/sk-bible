@@ -126,6 +126,10 @@ export function updatedNotice(): { version: string; items: [string, string[]][] 
 export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.22', [
+    '🔗 관련 성경 구절: 제목을 "관련 성경 구절"로 바꾸고 가장 밀접한 3곳(구약 인용·평행 복음서 포함 시 최대 5곳)만 엄선해 표시',
+    '📜 원어 설명: 1단계 핵심 구절(A)에서 쉬운 일상어로 풀어진 AI 원어 해설 제공',
+  ]],
   ['2.1.21', [
     '구절을 열 때 💡 말씀 풀이와 📜 원문 해석이 처음에는 닫혀 있도록 변경 (원하는 항목을 눌러서 펼침)',
   ]],

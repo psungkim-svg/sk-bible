@@ -38,6 +38,24 @@ export async function getVerseWords(book: number, chapter: number, verse: number
 
 export const isGreek = (book: number) => book >= 39;
 
+let mpLabelsPromise: Promise<Record<string, string> | null> | null = null;
+export function loadMpLabels(): Promise<Record<string, string> | null> {
+  if (!mpLabelsPromise) {
+    mpLabelsPromise = fetch('/data/mp-label.json')
+      .then(r => (r.ok ? (r.json() as Promise<Record<string, string>>) : null))
+      .catch(() => null);
+  }
+  return mpLabelsPromise;
+}
+export async function isMpStageA(book: number, chapter: number, verse: number): Promise<boolean> {
+  if (book < 39) return true;
+  const d = await loadMpLabels();
+  if (!d) return true; // 자료가 없으면 지금처럼 동작 (안전한 기본값)
+  const lbl = d[`${book}_${chapter}_${verse}`];
+  return !lbl || lbl === 'A';
+}
+
+
 export interface OrigAi {
   summary: string;
   words: { i: number; ko: string; pron?: string; note?: string }[];
@@ -54,6 +72,9 @@ export async function askOrigAi(
     signal,
     body: JSON.stringify({
       step: 'original',
+      b: book,
+      c: chapter,
+      v: verse,
       q: `${BOOKS[book].name} ${chapter}:${verse}`,
       lang: greek ? '헬라어' : '히브리어',
       korean,

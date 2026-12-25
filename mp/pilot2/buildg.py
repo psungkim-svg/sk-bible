@@ -61,7 +61,7 @@ def build_group(b, c, vs):
         lines.append(f'{wk} (STEPBible 원문 낱말·문법 분석 {c}:{v}): {wtxt}')
         check[wk] = {'name': 'STEPBible 원문·문법', 'text': wtxt, 'kind': 'lex'}
 
-    lines.append('\n[자료]  (src 의 s 에는 자료 번호를, q 에는 그 자료의 원문을 한 글자도 바꾸지 말고 이어진 그대로 20~350자)')
+    lines.append('\n[자료]  (src 의 s 에는 자료 번호를, q 에는 그 자료의 원문을 한 글자도 바꾸지 말고 이어진 그대로 15~400자)')
     h_parts = []
     for src_h, label in [(KHEADS, '개역개정'), (BSBH, 'BSB')]:
         ch_h = (src_h.get(str(b)) or {}).get(str(c)) or []
@@ -110,13 +110,22 @@ def build_group(b, c, vs):
                 check[k] = {'name': '구약 원문', 'text': ott, 'kind': 'text'}
         xr_str = XREF.get(f'{b}.{c}.{v}', '')
         if xr_str:
-            xr_items = []
-            for tok in xr_str.split()[:6]:
+            toks = xr_str.split()
+            parsed = []
+            for tok in toks:
                 m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$', tok)
                 if m:
-                    xb, xc, xv1, xv2 = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or m.group(3))
-                    r_s = _ref_ko(xb, xc, xv1, min(xv2, xv1 + 2))
-                    if r_s: xr_items.append(r_s)
+                    parsed.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or m.group(3))))
+            chosen = parsed[:3]
+            if len(parsed) > 3:
+                is_gosp = 39 <= b <= 42
+                for xb, xc, xv1, xv2 in parsed[3:]:
+                    is_ot = any(q[0] == xb and q[1] == xc and xv1 <= q[3] and xv2 >= q[2] for q in ot_list)
+                    is_par = is_gosp and 39 <= xb <= 42 and xb != b
+                    if is_ot or is_par:
+                        chosen.append((xb, xc, xv1, xv2))
+                        if len(chosen) >= 5: break
+            xr_items = [r_s for xb, xc, xv1, xv2 in chosen if (r_s := _ref_ko(xb, xc, xv1, min(xv2, xv1 + 2)))]
             if xr_items:
                 k = f'X_{v}'; xrt = ' | '.join(xr_items)
                 lines.append(f'{k} (관주 · 관련 성경 구절 {c}:{v}): {xrt}')

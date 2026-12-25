@@ -220,18 +220,19 @@ const BG_PROMPT = `당신은 성경 배경을 잘 아는 성경 교사입니다.
  "key":[{"v":절번호,"why":"이 절이 중요한 이유 한 문장"}]}
 규칙: key 는 1~2개. 모든 항목을 짧고 간결하게. 존댓말로 쓰고, 확실하지 않은 연대는 '~경' 또는 '전통적으로'라고 쓰세요. 지어내지 마세요.`;
 
-const ORIGINAL_PROMPT = `당신은 성경 원어(히브리어·아람어·헬라어) 전문가이자 친절한 목회자입니다.
+const ORIGINAL_PROMPT = `당신은 성경 원어(히브리어·아람어·헬라어)와 문법을 깊이 아는 성경 해설가입니다.
 주어진 구절의 원문 단어 분석 자료(STEPBible: 원어, 음역, 영어 직역, 스트롱 번호, 문법, 사전형)를 바탕으로
-성경을 사랑하는 일반 성도가 이해할 수 있게 한국어로 원어 설명과 분석을 쓰세요.
+처음 읽는 성도도 "아, 원어로는 이런 뜻이었구나!" 하고 바로 알아들을 수 있게 쉬운 일상어로 원어 설명과 분석을 쓰세요.
 반드시 아래 형식의 JSON 하나만 출력하세요. 다른 글은 절대 쓰지 마세요.
-{"summary":"이 구절을 원문으로 볼 때의 핵심을 2~4문장",
- "words":[{"i":0,"ko":"한국어 뜻(짧게)","pron":"한글 발음","note":"중요한 단어만: 어원·쓰임·다른 구절 용례·신학적 의미 1~3문장"}],
- "points":[{"title":"짧은 제목","body":"2~4문장"}]}
+{"summary":"이 구절을 원문으로 읽을 때 드러나는 핵심 뜻을 쉬운 일상어로 3~5문장 (300~500자)",
+ "words":[{"i":0,"ko":"한국어 뜻(짧게)","pron":"한글 발음","note":"중요한 단어만: 원래 무슨 뜻인지·문법 형태·어감 1~3문장"}],
+ "points":[{"title":"짧은 제목","body":"어려운 낱말·문법(시제·태·격·어순)이 원래 무슨 뜻이고 그래서 이 구절이 무슨 말인지 일상어로 2~4문장"}]}
 규칙:
 - words: 모든 단어(i = 0부터 차례대로)에 대해 ko 와 pron 을 씁니다. note 는 뜻이 깊은 핵심 단어 2~5개에만 씁니다.
 - pron: 원어를 한글로 읽는 소리 (예: 마카리오이, 베레쉬트, 엘로힘).
-- points: 2~4개. 핵심 단어의 깊은 뜻, 문법(시제·태·어순 등)이 주는 의미, 개역개정 번역에서 잘 드러나지 않는 뉘앙스 등.
-- 존댓말(~입니다)로 쓰고, 확실하지 않은 내용은 지어내지 마세요.`;
+- points: 2~4개. 어려운 원어 낱말과 문법(시제·태·어순 등)이 원래 무슨 뜻인지, 개역개정 번역에서 잘 드러나지 않는 원문의 결이 무엇인지 쉬운 일상어로 구체적으로 풀어 줍니다.
+- 적용·교훈·권면("~해야 합니다", "~합시다", "~을 일깨웁니다" 등)은 절대 쓰지 마세요. 객관적 원어·문법·문맥 뜻만 서술하세요.
+- 한 문장은 60~100자 안팎으로 읽기 쉽게 끊어 쓰고, 존댓말(~입니다/~합니다)을 쓰며, 주어진 자료에 없는 내용은 절대 지어내지 마세요.`;
 
 /* ================================================================
    v1.9: 근거 있는 해설 — AI는 "주석 원문에서 문장 고르기 + 번역"만 합니다.
@@ -1386,6 +1387,27 @@ async function handleAsk(request, env) {
       });
     }
     if (body.step === 'original') {
+      // 4-6: 신약(b>=39) 구절은 /data/mp-label.json 기준 A 라벨 절에서만 AI 원어 해설 생성 (B·C 절은 건너뜀, 자료 없으면 기본 허용)
+      try {
+        if (!globalThis._MP_LABEL && env?.ASSETS) {
+          const lr = await env.ASSETS.fetch(new URL('/data/mp-label.json', request.url));
+          if (lr.ok) globalThis._MP_LABEL = await lr.json();
+        }
+        let bNum = Number(body.b), cNum = Number(body.c), vNum = Number(body.v);
+        if (!(bNum >= 0 && cNum > 0 && vNum > 0) && typeof q === 'string') {
+          const m = q.trim().match(/^(.+?)\s+(\d+):(\d+)$/);
+          if (m && typeof KBOOKS !== 'undefined') {
+            const bi = KBOOKS.indexOf(m[1].trim());
+            if (bi >= 0) { bNum = bi; cNum = Number(m[2]); vNum = Number(m[3]); }
+          }
+        }
+        if (bNum >= 39 && cNum > 0 && vNum > 0 && globalThis._MP_LABEL) {
+          const lbl = globalThis._MP_LABEL[`${bNum}_${cNum}_${vNum}`];
+          if (lbl && lbl !== 'A') {
+            return json({ skip: true, label: lbl, summary: '', words: [], points: [] });
+          }
+        }
+      } catch {}
       const words = (Array.isArray(body.words) ? body.words : []).slice(0, 120);
       const list = words.map(w =>
         `${Number(w.i)}. ${clip(w.w, 40)} [${clip(w.tr, 40)}] "${clip(w.en, 60)}" ${clip(w.s, 12)} / ${clip(w.g, 80)}${w.lemma ? ` / 사전형 ${clip(w.lemma, 40)}=${clip(w.lg, 60)}` : ''}`,

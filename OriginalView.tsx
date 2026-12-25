@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BibleData, refLabel } from './bible';
 import { decodeMorph } from './morph';
-import { askOrigAi, CHUNK_MB, chunkOf, getVerseWords, isGreek, OrigAi, OrigWord } from './orig';
+import { askOrigAi, CHUNK_MB, chunkOf, getVerseWords, isGreek, isMpStageA, OrigAi, OrigWord } from './orig';
 import { useBackClose } from './utils';
 
 interface Props { data: BibleData; book: number; chapter: number; verses: number[]; onClose: () => void; }
@@ -51,6 +51,7 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
   const aiKey = `${book}:${chapter}:${verse}`;
   const [words, setWords] = useState<OrigWord[] | null>(null);
   const [wErr, setWErr] = useState('');
+  const [allowAi, setAllowAi] = useState<boolean | null>(() => (book < 39 ? true : null));
   const [ai, setAi] = useState<OrigAi | null>(() => loadAiCache()[aiKey] ?? null);
   const [aiState, setAiState] = useState<'idle' | 'loading' | 'error' | 'offline'>('idle');
   const [aiErr, setAiErr] = useState('');
@@ -58,6 +59,7 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
 
   useEffect(() => {
     let alive = true;
+    isMpStageA(book, chapter, verse).then(ok => { if (alive) setAllowAi(ok); });
     getVerseWords(book, chapter, verse)
       .then(w => { if (alive) setWords(w); })
       .catch(() => { if (alive) setWErr(navigator.onLine ? '원어 자료를 받지 못했습니다. 잠시 뒤 다시 열어 주세요.' : '처음 한 번은 인터넷이 필요합니다. (이 부분 원어 자료를 받은 뒤에는 인터넷 없이도 보입니다)'); });
@@ -65,7 +67,7 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
   }, [book, chapter, verse]);
 
   useEffect(() => {
-    if (!words || !words.length || (ai && retry === 0)) return;
+    if (allowAi !== true || !words || !words.length || (ai && retry === 0)) return;
     if (!navigator.onLine) { setAiState('offline'); return; }
     const ctl = new AbortController();
     setAiState('loading');
@@ -74,7 +76,7 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
       .catch(e => { if (!ctl.signal.aborted) { setAiErr((e as Error).message); setAiState('error'); } });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [words, retry]);
+  }, [allowAi, words, retry]);
 
   const wInfo = (i: number) => ai?.words?.find(w => Number(w.i) === i);
 
@@ -98,7 +100,8 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
           </div>
           <div className="orig-lang muted">{greek ? '헬라어 신약 (NA28)' : (words.some(w => w[4]?.startsWith('A')) ? '아람어 · 히브리어 구약' : '히브리어 구약 (레닌그라드 사본)')}</div>
 
-          {/* AI 해설 */}
+          {/* AI 해설 (1단계 A 구절에서만 표시) */}
+          {allowAi === true && (
           <div className="ai-card orig-ai">
             <div className="ai-head"><span className="ai-badge">AI</span> 원어 해설</div>
             {aiState === 'loading' && !ai && <div className="busy" style={{ padding: '6px 0' }}><div className="spinner small" /> 원어를 분석하는 중… (10~20초)</div>}
@@ -122,6 +125,8 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
               </>
             )}
           </div>
+
+          )}
 
           {/* 단어별 분석 */}
           <div className="ai-sec">🔍 단어별 분석 ({words.length}단어)</div>

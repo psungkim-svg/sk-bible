@@ -1,3 +1,4 @@
+import OTQ from './otq.json';
 /* ================================================================
    말씀 공부 도구
    - 구절 AI 해설 · 낱말 풀이 · 인물/지명 · 장 배경 (AI, 인터넷 필요 · 한 번 본 것은 폰에 저장)
@@ -608,7 +609,17 @@ export async function getXrefs(book: number, chapter: number, verse: number): Pr
   const d = await loadXref();
   const s = d[`${book}.${chapter}.${verse}`];
   if (!s) return [];
-  return s.split(' ').map(parseX);
+  const all = s.split(' ').map(parseX);
+  if (all.length <= 3) return all;
+  const top3 = all.slice(0, 3);
+  const otList = (OTQ as Record<string, number[][]>)[`${book}.${chapter}.${verse}`] || [];
+  const isGospel = book >= 39 && book <= 42;
+  const extra = all.slice(3).filter(x => {
+    const isOt = otList.some(q => q[0] === x.book && q[1] === x.chapter && x.verse <= q[3] && x.endVerse >= q[2]);
+    const isParGospel = isGospel && x.book >= 39 && x.book <= 42 && x.book !== book;
+    return isOt || isParGospel;
+  }).slice(0, 2);
+  return [...top3, ...extra];
 }
 function parseX(r: string): XRef {
   const [a, z] = r.split('-');
