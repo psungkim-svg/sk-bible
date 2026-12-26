@@ -4,7 +4,7 @@ on:
     - cron: "7 * * * *"      # 매시간 7분 (UTC) — 50분 일하고 끝냄
   push:
     branches: [main]
-    paths: ["mp/kick"]   # 이 파일을 바꿔 올리면 바로 한 번 실행 (숫자 = 일할 분)
+    paths: ["mp/kick", ".github/workflows/mp.yml"]   # 이 파일을 바꿔 올리면 바로 한 번 실행 (숫자 = 일할 분)
   workflow_dispatch:
     inputs:
       minutes:
