@@ -18,6 +18,20 @@ LEVELS = json.load(open(f'{P2}/levels.json')) if os.path.exists(f'{P2}/levels.js
 DEFECTS = json.load(open(f'{P2}/defects.json')) if os.path.exists(f'{P2}/defects.json') else {'p1': [], 'p2': [], 'snap': {}}
 MD = f'{P2}/.cache/ing'
 for d in ('ing', 'outp', 'prod', 'cache', '.cache/ing'): os.makedirs(f'{P2}/{d}', exist_ok=True)
+EXTRA_DEF_F = f'{P2}/cache/extra_defects.json'
+if os.path.exists(EXTRA_DEF_F):
+    try:
+        _ed = json.load(open(EXTRA_DEF_F))
+        for _k in _ed.get('p1', []):
+            if _k not in DEFECTS.get('p1', []): DEFECTS.setdefault('p1', []).append(_k)
+        DEFECTS.setdefault('snap', {}).update(_ed.get('snap', {}))
+    except Exception: pass
+
+GATE_TRIES_F = f'{P2}/cache/gate_tries.json'
+def gate_cap_reached(k):
+    if not os.path.exists(GATE_TRIES_F): return False
+    try: return int(json.load(open(GATE_TRIES_F)).get(k, 0)) >= 3
+    except Exception: return False
 
 def save(path, obj, **kw):   # 도중에 멈춰도 파일이 깨지지 않게 (다른 이름으로 쓴 뒤 바꿈)
     tmp = f'{path}.{os.getpid()}.tmp'
@@ -202,7 +216,7 @@ def groups_a(b, c, vs):
         if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.json') and not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json'):
             try: C.run(f'{b}_{c}_{v}')
             except Exception: pass
-    todo_a = [v for v in vs if is_target(b, c, v) and not done(b, c, v) and not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json')]
+    todo_a = [v for v in vs if is_target(b, c, v) and not done(b, c, v) and not gate_cap_reached(f'{b}_{c}_{v}') and not os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json')]
     return [todo_a[i:i + 4] for i in range(0, len(todo_a), 4)]
 
 LOCK = threading.Lock()
@@ -344,8 +358,7 @@ def finalize_verse_if_ready(b, c, v):
             g = r.get('j2') or {}
             r['j'] = {'ok': bool(g.get('ok')), 'why': g.get('why', '') if not g.get('ok') else '', 'model': f"{a.get('model')}+{g.get('model')}"}
     save(f'{P2}/outp/{k}.prog.json', pr, indent=1)
-    final(b, c, v)
-    return True
+    return bool(final(b, c, v))
 
 def final(b, c, v):
     k = f'{b}_{c}_{v}'; pr = json.load(open(f'{P2}/outp/{k}.prog.json')); meta = json.load(open(f'{MD}/{k}.meta.json'))
@@ -375,22 +388,47 @@ def final(b, c, v):
         for p in card['parts']: p['warn'] = False
     tot = len(res); bad = sum(1 for r in res if not ok(r))
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
+    sum_chars = sum(len((x.get('t') or '').strip()) for x in card['sum'])
     prod_p = f'{P2}/prod/{k}.json'
     bak_p = f'{P2}/prod/{k}.bak.json'
-    if os.path.exists(bak_p) and (len(card['sum']) < 3 or not card['parts']):
-        print(f'  {b}_{c} ({k}) 재작성 실패 — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장, 기존 카드 복원)', flush=True)
-        os.replace(bak_p, prod_p)
-        sent = set(sent_set()); sent.add(k); save(f'{P2}/prod/sent.json', sorted(sent))
-        rew_remove([k])
-        return load(prod_p)
+    if len(card['sum']) < 3 or sum_chars < 260 or not card['parts']:
+        gt = load(GATE_TRIES_F) if os.path.exists(GATE_TRIES_F) else {}
+        gt[k] = int(gt.get(k, 0)) + 1
+        save(GATE_TRIES_F, gt)
+        if os.path.exists(bak_p):
+            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 재작성 실패 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장/{sum_chars}자, parts {len(card["parts"])}개 → 기존 카드 복원)', flush=True)
+            os.replace(bak_p, prod_p)
+            sent = set(sent_set()); sent.add(k); save(f'{P2}/prod/sent.json', sorted(sent))
+            rew_remove([k])
+        else:
+            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 신규 확정 보류 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장/{sum_chars}자, parts {len(card["parts"])}개 → 미완료 유지)', flush=True)
+            if gt[k] >= 3:
+                print(f'  [최종확정 게이트 3회 상한] {k} — 목록에 남기고 다음으로 이동', flush=True)
+        for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
+            if os.path.exists(fn):
+                try: os.remove(fn)
+                except Exception: pass
+        return None
     if os.path.exists(bak_p): os.remove(bak_p)
     save(prod_p, card)
     return card
 
 def upload(b, c):
-    keys = sorted(f[:-5] for f in os.listdir(f'{P2}/prod') if f.endswith('.json') and f.count('_') == 2)
+    keys = sorted(f[:-5] for f in os.listdir(f'{P2}/prod') if f.endswith('.json') and not f.endswith('.bak.json') and f.count('_') == 2)
     sent = set(json.load(open(f'{P2}/prod/sent.json'))) if os.path.exists(f'{P2}/prod/sent.json') else set()
-    todo = [k for k in keys if k not in sent]
+    todo = []
+    for k in keys:
+        if k in sent: continue
+        try:
+            cd = load(f'{P2}/prod/{k}.json')
+            s_list = cd.get('sum') or []
+            s_chars = sum(len((x.get('t') or '').strip()) for x in s_list if isinstance(x, dict))
+            if not s_list or len(s_list) < 3 or s_chars < 260 or not cd.get('parts'):
+                print(f'  [업로드 방어선 경고] {k}: sum {len(s_list)}문장/{s_chars}자, parts {len(cd.get("parts") or [])}개 → mp-put 및 sent 제외', flush=True)
+                continue
+            todo.append(k)
+        except Exception as e:
+            print(f'  [업로드 방어선 경고] {k} 읽기 실패 ({e}) → 제외', flush=True)
     for i in range(0, len(todo), 8):
         part = todo[i:i + 8]
         r = api({'step': 'mp-put', 'q': 'x', 'items': [{'b': int(k.split('_')[0]), 'c': int(k.split('_')[1]), 'v': int(k.split('_')[2]), 'card': json.load(open(f'{P2}/prod/{k}.json'))} for k in part]})
@@ -495,7 +533,7 @@ def defect_groups(which):
     # 6. 결함 카드 다시 쓰기: p1(n[0]==0 44장) 최우선, p2(반쪽 카드) 1단계와 병행
     by_bc = {}
     for k in DEFECTS.get(which, []):
-        if not is_defect_pending(k): continue
+        if not is_defect_pending(k) or gate_cap_reached(k): continue
         b, c, v = map(int, k.split('_'))
         by_bc.setdefault((b, c), []).append(v)
     out = []
@@ -524,6 +562,18 @@ def rewrite_defect_group(b, c, vs):
         valid_vs.append(v)
     if not valid_vs:
         rew_add([f'{b}_{c}_{v}' for v in vs]); return 'ok'
+    for v in valid_vs:
+        k = f'{b}_{c}_{v}'
+        pf_prog = f'{P2}/outp/{k}.prog.json'
+        if os.path.exists(pf_prog):
+            try:
+                pr = load(pf_prog)
+                res_l = pr.get('res') or []
+                all_judged = all(r.get('prog') or (r.get('j1') and (not r['j1'].get('ok') or r.get('j2'))) for r in res_l)
+                if all_judged:
+                    for fn in (f'{P2}/outp/{k}.json', pf_prog):
+                        if os.path.exists(fn): os.remove(fn)
+            except Exception: pass
     while CHAP_REW_TRIES.get(ckey, 0) < 3:
         CHAP_REW_TRIES[ckey] = CHAP_REW_TRIES.get(ckey, 0) + 1
         try_no = CHAP_REW_TRIES[ckey]
@@ -688,6 +738,9 @@ def judge_loop():
                 b, c, v = map(int, k.split('_'))
                 j2_ready.append((b, c, v))
                 touched_chaps.add((b, c))
+            elif not unjudged_j1 and not need_j2:
+                b, c, v = map(int, k.split('_'))
+                if finalize_verse_if_ready(b, c, v): did += 1
         if j2_ready:
             jrun_j2_multi(j2_ready)
             for fb, fc, fv in j2_ready:
@@ -832,10 +885,103 @@ def run_sample10():
             for s_i, stxt in enumerate(item['sents'], 1):
                 print(f'     [{s_i}] ({len(stxt)}자) {stxt}', flush=True)
 
+def audit_and_trace_once():
+    flag = f'{P2}/cache/gate_audit_done_v1.json'
+    if os.path.exists(flag): return
+    for c in (24, 25):
+        lv = live_chap(39, c)
+        for v_s, card in lv.items():
+            k = f'39_{c}_{v_s}'
+            pf = f'{P2}/prod/{k}.json'
+            if not os.path.exists(pf): save(pf, card, indent=1)
+    sent = set(sent_set())
+    print('=== [작업 3] 절별 단계 추적 (39_25_1, 39_24_32, 39_1_23) ===', flush=True)
+    for k in ('39_25_1', '39_24_32', '39_1_23'):
+        b, c, v = map(int, k.split('_'))
+        oj, pj, prd = f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json', f'{P2}/prod/{k}.json'
+        has_draft = os.path.exists(oj) or os.path.exists(pj)
+        if os.path.exists(pj):
+            pr = load(pj)
+            res = pr.get('res') or []
+            p_ok = [r for r in res if not r.get('prog')]
+            j1_done = [r for r in p_ok if r.get('j1')]
+            j1_ok = [r for r in p_ok if (r.get('j1') or {}).get('ok')]
+            j2_done = [r for r in j1_ok if r.get('j2')]
+            j2_ok = [r for r in j1_ok if (r.get('j2') or {}).get('ok')]
+            j2_sum_ok = [r for r in j2_ok if r.get('sec') == '요약']
+            s_draft = f'예(기계통과 {len(p_ok)}/{len(res)}문장)'
+            s_j1 = f'완료(합격 {len(j1_ok)}/{len(p_ok)}문장)' if len(j1_done) == len(p_ok) else f'대기({len(j1_done)}/{len(p_ok)}문장)'
+            if not j1_ok:
+                s_j2 = '대상없음(1차합격 0문장)'
+            elif len(j2_done) < len(j1_ok):
+                s_j2 = f'대기({len(j2_done)}/{len(j1_ok)}문장 완료)'
+            else:
+                s_j2 = f'완료(합격 {len(j2_ok)}/{len(j1_ok)}문장, 깊은이해 {len(j2_sum_ok)}문장)'
+        else:
+            s_draft = '예(원본만)' if has_draft else '아니오(초안없음)'
+            s_j1 = '미실행(초안없음)'
+            s_j2 = '미실행(초안없음)'
+        if os.path.exists(prd):
+            cd = load(prd)
+            sums = cd.get('sum') or []
+            sch = sum(len((x.get('t') or '').strip()) for x in sums if isinstance(x, dict))
+            s_fin = f'있음(sum {len(sums)}문장/{sch}자, 재작성대기={"예" if is_defect_pending(k) else "아니오"})'
+        else:
+            s_fin = '미확정(prod 없음)'
+        d1_c = live_chap(b, c).get(str(v))
+        if d1_c:
+            d1_s = d1_c.get('sum') or []
+            d1_ch = sum(len((x.get('t') or '').strip()) for x in d1_s if isinstance(x, dict))
+            s_srv = f'반영됨(D1 sum {len(d1_s)}문장/{d1_ch}자, sent={"포함" if k in sent else "미포함"})'
+        else:
+            s_srv = f'미반영(D1 없음, sent={"포함" if k in sent else "미포함"})'
+        print(f'  - {k}: 초안 있음={s_draft} | 1차 검사 통과={s_j1} | 2차 검사 대기·완료={s_j2} | 최종 확정={s_fin} | 서버 반영 여부={s_srv}', flush=True)
+
+    zero_ks = []
+    new_reg = []
+    ed = load(EXTRA_DEF_F) if os.path.exists(EXTRA_DEF_F) else {'p1': [], 'snap': {}}
+    for fn in os.listdir(f'{P2}/prod'):
+        if not fn.endswith('.json') or fn.endswith('.bak.json') or fn.count('_') != 2: continue
+        k = fn[:-5]
+        try:
+            cd = load(f'{P2}/prod/{fn}')
+            if len(cd.get('sum') or []) == 0:
+                zero_ks.append(k)
+                if k not in DEFECTS.get('p1', []):
+                    DEFECTS.setdefault('p1', []).append(k)
+                    new_reg.append(k)
+                if k not in ed.get('p1', []):
+                    ed.setdefault('p1', []).append(k)
+                h = card_hash(cd)
+                DEFECTS.setdefault('snap', {})[k] = h
+                ed.setdefault('snap', {})[k] = h
+        except Exception: pass
+    zero_ks.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    new_reg.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    save(EXTRA_DEF_F, ed)
+    if zero_ks:
+        rew_remove(zero_ks)
+    print(f'=== [작업 1] sum 0문장 카드 점검 및 결함 재작성 등록 ===', flush=True)
+    print(f'sum 0문장 카드 {len(zero_ks)}절: {", ".join(zero_ks)}', flush=True)
+    print(f'  신규 결함 재작성 추가 등록({len(new_reg)}절): {", ".join(new_reg) if new_reg else "없음(기존 p1 포함)"}', flush=True)
+    ensure_meta()
+    for pf in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
+        k = os.path.basename(pf)[:-10]
+        if os.path.exists(f'{P2}/prod/{k}.json') or not meta_ok(k): continue
+        pr = load(pf)
+        unjudged_j1 = [r for r in pr.get('res', []) if not r.get('prog') and not r.get('j1')]
+        need_j2 = [r for r in pr.get('res', []) if not r.get('prog') and (r.get('j1') or {}).get('ok') and not r.get('j2')]
+        if not unjudged_j1 and not need_j2:
+            b, c, v = map(int, k.split('_'))
+            finalize_verse_if_ready(b, c, v)
+    save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
+                'zero_cnt': len(zero_ks), 'new_reg': new_reg})
+
 if __name__ == '__main__':
     v3_init_once()
     sync_d1_missing()
     if 'init_v3' in sys.argv:
+        audit_and_trace_once()
         sys.exit(0)
     if 'sample10' in sys.argv:
         run_sample10()

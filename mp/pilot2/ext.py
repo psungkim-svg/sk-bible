@@ -6,21 +6,33 @@ K = lambda n: (open(os.path.expanduser(f'~/_t/{n}.key')).read().strip() if os.pa
 EP = {'groq': ('https://api.groq.com/openai/v1/chat/completions', 'groq'),
       'or': ('https://openrouter.ai/api/v1/chat/completions', 'openrouter')}
 SKIPF = os.path.expanduser('~/_t/pilot2/cache/skip.json')
+SKIP_TSF = os.path.expanduser('~/_t/pilot2/cache/skip_ts.json')
 def _day(m):
     now = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
     return (now - datetime.timedelta(hours=8)).strftime('%Y-%m-%d') if not (':' in m and m.split(':', 1)[0] in EP) else now.strftime('%Y-%m-%d')
 def _load_skip():
     try: return json.load(open(SKIPF))
     except Exception: return {}
+def _load_skip_ts():
+    try: return json.load(open(SKIP_TSF))
+    except Exception: return {}
 def is_skipped(m):
     return _load_skip().get(m) == _day(m)
 def skip_add(m):
     try:
         os.makedirs(os.path.dirname(SKIPF), exist_ok=True)
-        d = _load_skip(); d[m] = _day(m)
+        day = _day(m)
+        now_ts = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC')
+        d = _load_skip(); d[m] = day
         tmp = f'{SKIPF}.{os.getpid()}.tmp'
         with open(tmp, 'w') as f: json.dump(d, f, ensure_ascii=False)
         os.replace(tmp, SKIPF)
+        ts_d = _load_skip_ts()
+        if not isinstance(ts_d.get(m), dict) or ts_d[m].get('day') != day:
+            ts_d[m] = {'day': day, 'ts': now_ts}
+            tmp2 = f'{SKIP_TSF}.{os.getpid()}.tmp'
+            with open(tmp2, 'w') as f: json.dump(ts_d, f, ensure_ascii=False)
+            os.replace(tmp2, SKIP_TSF)
     except Exception: pass
 def _is_rpd(err):
     s = (err or '').lower()
