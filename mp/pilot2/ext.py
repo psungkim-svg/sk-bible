@@ -40,6 +40,8 @@ def call(model, sys_, inp, mx=12000, effort='medium', t=600):
         if o is not None: return o, err
         if 'temporarily rate-limited' in (err or '').lower() and k < 3:
             time.sleep(8 * (k + 1)); continue
+        if 'groq 413' in (err or '').lower() and 'tokens per minute' in (err or '').lower() and k < 2:
+            time.sleep(22 * (k + 1)); continue
         m = re.search(r'try again in ([\d.]+)s', err or '')
         if not m or float(m.group(1)) > 90: return o, err
         time.sleep(float(m.group(1)) + 2)
@@ -48,7 +50,7 @@ def _call(model, sys_, inp, mx=12000, effort='medium', t=600):
     pv, name = model.split(':', 1); url, kn = EP[pv]; key = K(kn)
     if not key: return None, f'{kn} 열쇠 없음'
     body = {'model': name, 'messages': [{'role': 'system', 'content': sys_}, {'role': 'user', 'content': inp}],
-            'max_tokens': max(mx, 4096) if (pv == 'groq' and 'gpt-oss' in name) else mx, 'temperature': 0.2}
+            'max_tokens': max(mx, 2048) if (pv == 'groq' and 'gpt-oss' in name) else mx, 'temperature': 0.2}
     if pv == 'groq' and 'gpt-oss' in name: body['reasoning_effort'] = effort
     if pv == 'or': body['reasoning'] = {'effort': effort}
     body['response_format'] = {'type': 'json_object'}

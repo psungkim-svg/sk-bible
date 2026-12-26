@@ -295,11 +295,12 @@ def jrun_j2_multi(verse_tuples):
     idx = 0; all_ok = True
     while idx < len(ents):
         tick()
+        if idx > 0: time.sleep(15)
         success = False
-        for csz in (22, 18, 16):
+        for csz in (12, 10, 8):
             if is_j2_exhausted(): break
             part = ents[idx:idx + csz]
-            by, d = _call_judge_chunk(sysj, part, SECOND, mx=4096, effort='low', tag=f'j2_bat_{idx}_{csz}', tries=2)
+            by, d = _call_judge_chunk(sysj, part, SECOND, mx=2048, effort='low', tag=f'j2_bat_{idx}_{csz}', tries=2)
             if by:
                 used_m = d.get('model') or ''
                 # 5-3: gpt-oss 불합격 문장은 qwen(또는 BACKUP)으로 재확인하여 멀쩡한 문장 오판 방지
@@ -308,7 +309,7 @@ def jrun_j2_multi(verse_tuples):
                     if rej_ns:
                         sub_part = [part[n - 1] for n in rej_ns]
                         re_models = ['groq:qwen/qwen3.8-27b'] + BACKUP
-                        by_re, d_re = _call_judge_chunk(sysj, sub_part, re_models, mx=4096, effort='low', tag=f'j2_re_{idx}', tries=2)
+                        by_re, d_re = _call_judge_chunk(sysj, sub_part, re_models, mx=2048, effort='low', tag=f'j2_re_{idx}', tries=2)
                         if by_re:
                             rescued = 0
                             for sub_i, orig_n in enumerate(rej_ns, 1):
