@@ -82,7 +82,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if grep -q "시간 끝" ~/_t/pilot2/run_*.log 2>/dev/null && ! grep -q "오늘 한도 다 씀" ~/_t/pilot2/run_judge.log 2>/dev/null; then
-            gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 예약됨"
+            gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 즉시 예약됨 (50분 정상 종료)"
           else
-            echo "한도소진 조기종료 → 다음 실행 즉시 예약 건너뜀 (매시 cron이 이어받음)"
+            now=$(date -u +%s)
+            wait_sec=$(( (420 - (now % 3600) + 3600) % 3600 ))
+            [ "$wait_sec" -le 60 ] && wait_sec=3300
+            [ "$wait_sec" -gt 3300 ] && wait_sec=3300
+            wait_min=$(( (wait_sec + 30) / 60 ))
+            target_ts=$(date -u -d "@$(( now + wait_sec ))" +"%H:%M:%S UTC")
+            echo "한도소진 조기종료 → 다음 UTC 정시 7분($target_ts)까지 약 ${wait_min}분(${wait_sec}초) 대기 후 예약합니다"
+            sleep "$wait_sec"
+            gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "대기 후 다음 실행 예약됨 ($(date -u +"%H:%M:%S UTC"))"
           fi
