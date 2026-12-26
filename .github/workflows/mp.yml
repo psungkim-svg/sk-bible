@@ -80,4 +80,9 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 예약됨"
+        run: |
+          if grep -q "시간 끝" ~/_t/pilot2/run_*.log 2>/dev/null && ! grep -q "오늘 한도 다 씀" ~/_t/pilot2/run_judge.log 2>/dev/null; then
+            gh workflow run mp.yml --repo "$GITHUB_REPOSITORY" -f minutes=50 && echo "다음 실행 예약됨"
+          else
+            echo "한도소진 조기종료 → 다음 실행 즉시 예약 건너뜀 (매시 cron이 이어받음)"
+          fi
