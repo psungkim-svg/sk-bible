@@ -22,8 +22,9 @@ cd ~/_t/pilot2
 python3 -u prod.py init_v3
 [ -f prod/sent.json ] && cp -f prod/sent.json /tmp/sent_start.json || echo "[]" > /tmp/sent_start.json
 WID=he python3 -u prod.py > run_he.log 2>&1 &
-sleep 20; WID=glm GOOD=or:z-ai/glm-5.3:free python3 -u prod.py > run_glm.log 2>&1 &
-sleep 60; python3 -u prod.py judge > run_judge.log 2>&1 &
+if grep -q "$(date -u +%Y-%m-%d)" cache/j2_exhausted_day.json 2>/dev/null; then S1=5; S2=10; else S1=20; S2=60; fi
+sleep $S1; WID=glm GOOD=or:z-ai/glm-5.3:free python3 -u prod.py > run_glm.log 2>&1 &
+sleep $S2; python3 -u prod.py judge > run_judge.log 2>&1 &
 wait
 python3 -u prod.py sample10
 for f in run_he run_glm run_judge; do echo "===== $f"; cut -c1-300 $f.log | tail -60; cat $f.log >> ${f#run_}_all.log; done
