@@ -530,7 +530,13 @@ button.chap-topic.tap { display: block; width: calc(100% - 8px); text-align: lef
 .book-btn .full { white-space: nowrap; word-break: normal; overflow: hidden; text-overflow: clip; }
 .book-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .book-btn { min-width: 0; }
-.book-btn .full { white-space: normal; word-break: break-all; max-width: 100%; }
+.book-btn .full { white-space: nowrap; word-break: normal; overflow: hidden; max-width: 100%; }
+/* 책 전체 이름 한 줄 맞춤: 글자 수에 따라 글자 크기를 줄임 */
+.book-btn .full.len3 { font-size: min(calc(var(--menu) + 1px), 5vw); }
+.book-btn .full.len4 { font-size: min(max(12px, calc(var(--menu) - 4px)), 4vw); }
+.book-btn .full.len5 { font-size: min(max(11px, calc(var(--menu) - 7px)), 3.3vw); }
+.book-btn .full.len6 { font-size: min(max(10px, calc(var(--menu) - 9px)), 2.7vw); }
+.book-btn .full.len7 { font-size: min(max(9px, calc(var(--menu) - 11px)), 2.35vw); }
 /* 책 이름이 길면 제목을 두 줄로 (잘리지 않게) */
 .title-txt { white-space: normal; word-break: keep-all; line-height: 1.15; text-align: center; overflow: visible; }
 .seg button { white-space: nowrap; letter-spacing: -.5px; padding: 0 2px; min-width: 0; }

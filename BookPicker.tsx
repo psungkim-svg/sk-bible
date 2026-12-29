@@ -59,7 +59,7 @@ export default function BookPicker({ data, currentBook, currentChapter, initialB
             {BOOKS.map((b, i) => b.testament !== testament ? null : (
               <button key={i} className={'book-btn ' + b.testament + (i === currentBook ? ' cur' : '')} onClick={() => setBook(i)}>
                 <span className="abbr">{b.abbr}</span>
-                <span className="full">{b.name}</span>
+                <span className={'full len' + Math.min(b.name.length, 7)}>{b.name}</span>
               </button>
             ))}
           </div>
