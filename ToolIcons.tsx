@@ -10,17 +10,12 @@ export function useAuto(): AutoState {
   return useSyncExternalStore(cb => { autoL.add(cb); return () => { autoL.delete(cb); }; }, () => auto);
 }
 
-/** 화면 오른쪽 위의 (성경 선택 · 자동 스크롤 · 검색 · 설정) 버튼 — 성경 선택은 성경 화면에서만 onOpenBooks로 전달됨 */
-export default function ToolIcons({ onOpenBooks }: { onOpenBooks?: () => void }) {
+/** 화면 오른쪽 위의 (자동 스크롤 · 검색 · 설정) 버튼 */
+export default function ToolIcons() {
   const tab = useStore(s => s.tab);
   const a = useAuto();
   return (
     <div className="tools">
-      {onOpenBooks && (
-        <button className="tool-btn book-sel-btn" aria-label="성경 선택" onClick={onOpenBooks}>
-          <span>성경 선택</span>
-        </button>
-      )}
       {typeof tab === 'number' && (
         <button className={'tool-btn' + (a.on ? ' on' : '')} aria-label="자동 스크롤"
           onClick={() => setAuto(a.on ? { on: false } : { on: true, paused: false })}>

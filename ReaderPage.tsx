@@ -431,7 +431,13 @@ export default function Reader({ index, data, active }: Props) {
           <span className="title-txt">{BOOKS[book].name} {chapter}{chapUnit}</span>
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
         </button>
-        <ToolIcons onOpenBooks={() => { setPickerBook(null); setPickerOpen(true); }} />
+        <span className="head-sp-l" aria-hidden="true" />
+        <button className="title-btn book-sel-mid" aria-label="성경 선택" onClick={() => { clearSel(); setPickerBook(null); setPickerOpen(true); }}>
+          <span className="title-txt">성경 선택</span>
+          <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+        </button>
+        <span className="head-sp-r" aria-hidden="true" />
+        <ToolIcons />
       </header>
 
       <div className="pager" ref={pagerRef}>
