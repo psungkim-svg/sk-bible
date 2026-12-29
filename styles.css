@@ -233,6 +233,7 @@ input, textarea { font: inherit; color: var(--text); }
 
 .chap-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; padding: 12px 12px 30px; }
 .chap-grid button { height: 54px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: var(--menu); font-weight: 600; }
+.chap-grid button.cur { border: 2px solid var(--accent); background: var(--accent-soft); }
 
 /* ================= 일반 화면 (북마크/검색/설정) ================= */
 .view { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 5; }

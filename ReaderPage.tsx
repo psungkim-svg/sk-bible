@@ -525,6 +525,7 @@ export default function Reader({ index, data, active }: Props) {
         <BookPicker
           data={data}
           currentBook={book}
+          currentChapter={chapter}
           onClose={() => setPickerOpen(false)}
           onSelect={ref => { setPickerOpen(false); goTo(index, { book: ref.book, chapter: ref.chapter, verse: ref.verse ?? 1 }); }}
         />

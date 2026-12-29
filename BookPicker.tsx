@@ -7,13 +7,15 @@ import { BookIntro } from './ChapterTop';
 interface Props {
   data: BibleData;
   currentBook: number;
+  currentChapter?: number;
   onSelect: (r: Ref) => void;
   onClose: () => void;
 }
 
-export default function BookPicker({ data, currentBook, onSelect, onClose }: Props) {
+export default function BookPicker({ data, currentBook, currentChapter, onSelect, onClose }: Props) {
   const [testament, setTestament] = useState<'OT' | 'NT'>(BOOKS[currentBook].testament);
-  const [book, setBook] = useState<number | null>(null);
+  // 처음부터 현재 책의 장 선택을 연다 (뒤로 누르면 책 목록으로)
+  const [book, setBook] = useState<number | null>(currentBook);
   const [q, setQ] = useState('');
   useBackClose(true, () => (book !== null ? setBook(null) : onClose()));
 
@@ -68,7 +70,7 @@ export default function BookPicker({ data, currentBook, onSelect, onClose }: Pro
           </div>
           <div className="chap-grid">
             {data[book].map((_, i) => (
-              <button key={i} onClick={() => onSelect({ book, chapter: i + 1 })}>{i + 1}</button>
+              <button key={i} className={i + 1 === currentChapter ? 'cur' : undefined} onClick={() => onSelect({ book, chapter: i + 1 })}>{i + 1}</button>
             ))}
           </div>
         </>
