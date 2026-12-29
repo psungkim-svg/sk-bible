@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ToolIcons from './ToolIcons';
 import { cacheCount } from './aicache';
 import { APP_VERSION, applyUpdate, BUILD_TIME, CHANGELOG, fetchLatest, formatBuildTime, INSTALLED_AT } from './pwa';
-import { DEFAULT_SETTINGS, exportBackup, importBackup, setSettings, Settings, useStore } from './store';
+import { DEFAULT_SETTINGS, exportBackup, importBackup, openTab, setSettings, Settings, useStore } from './store';
 import { toast } from './utils';
 
 const PRESETS: [string, number][] = [['작게', 16], ['보통', 19], ['크게', 23], ['아주 크게', 28]];
@@ -59,6 +59,21 @@ export default function SettingsView({ active }: { active: boolean }) {
     <div className={'view' + (active ? '' : ' inactive')}>
       <header className="vhead"><h1>설정</h1><ToolIcons /></header>
       <div className="view-body settings">
+
+        <section className="set-box">
+          <div className="row">
+            <span>읽기표</span>
+            <button onClick={() => openTab('reading')}>열기</button>
+          </div>
+          <div className="row">
+            <span>북마크 <span className="muted">({bmCount}개)</span></span>
+            <button onClick={() => openTab('bookmarks')}>열기</button>
+          </div>
+          <div className="row"><span>페이지 개수 <span className="muted">(6개부터는 아래 페이지 버튼 줄을 옆으로 밀어서)</span></span></div>
+          <div className="seg small page-count">
+            {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <button key={n} className={s.pageCount === n ? 'on' : ''} onClick={() => set('pageCount', n)}>{n}</button>)}
+          </div>
+        </section>
 
         <section className="set-box">
           <h2 className="set-title">📖 성경 본문</h2>
@@ -177,10 +192,6 @@ export default function SettingsView({ active }: { active: boolean }) {
           <Toggle label="단락 소제목" value={s.showHeadings} onChange={v => set('showHeadings', v)} />
           <Toggle label="🗺️ 장 전체 더 알아보기 안 지명·단위" value={s.showWords} onChange={v => set('showWords', v)} />
           <Toggle label="해설 영어 원문 늘 펼치기" value={s.showOrig} onChange={v => set('showOrig', v)} />
-          <div className="row"><span>페이지 개수 <span className="muted">(6개부터는 아래 페이지 버튼 줄을 옆으로 밀어서)</span></span></div>
-          <div className="seg small page-count">
-            {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <button key={n} className={s.pageCount === n ? 'on' : ''} onClick={() => set('pageCount', n)}>{n}</button>)}
-          </div>
         </section>
 
         <section>

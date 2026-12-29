@@ -10,12 +10,17 @@ export function useAuto(): AutoState {
   return useSyncExternalStore(cb => { autoL.add(cb); return () => { autoL.delete(cb); }; }, () => auto);
 }
 
-/** 화면 오른쪽 위의 (자동 스크롤) · 읽기표 · 북마크 · 검색 · 설정 버튼 */
-export default function ToolIcons() {
+/** 화면 오른쪽 위의 (성경 선택 · 자동 스크롤 · 검색 · 설정) 버튼 — 성경 선택은 성경 화면에서만 onOpenBooks로 전달됨 */
+export default function ToolIcons({ onOpenBooks }: { onOpenBooks?: () => void }) {
   const tab = useStore(s => s.tab);
   const a = useAuto();
   return (
     <div className="tools">
+      {onOpenBooks && (
+        <button className="tool-btn book-sel-btn" aria-label="성경 선택" onClick={onOpenBooks}>
+          <span>성경 선택</span>
+        </button>
+      )}
       {typeof tab === 'number' && (
         <button className={'tool-btn' + (a.on ? ' on' : '')} aria-label="자동 스크롤"
           onClick={() => setAuto(a.on ? { on: false } : { on: true, paused: false })}>
@@ -25,15 +30,6 @@ export default function ToolIcons() {
           <span>자동</span>
         </button>
       )}
-      <ToolBtn tab="reading" cur={tab} label="읽기표">
-        <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
-        <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor" stroke="currentColor" strokeWidth="2" />
-        <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" fill="currentColor" stroke="currentColor" strokeWidth="2" />
-        <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
-      </ToolBtn>
-      <ToolBtn tab="bookmarks" cur={tab} label="북마크">
-        <path d="M6 3h12v18l-6-5-6 5z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-      </ToolBtn>
       <ToolBtn tab="search" cur={tab} label="검색">
         <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
         <path d="M16 16l5 5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />

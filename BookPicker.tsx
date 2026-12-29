@@ -8,14 +8,15 @@ interface Props {
   data: BibleData;
   currentBook: number;
   currentChapter?: number;
+  initialBook?: number | null;
   onSelect: (r: Ref) => void;
   onClose: () => void;
 }
 
-export default function BookPicker({ data, currentBook, currentChapter, onSelect, onClose }: Props) {
+export default function BookPicker({ data, currentBook, currentChapter, initialBook, onSelect, onClose }: Props) {
   const [testament, setTestament] = useState<'OT' | 'NT'>(BOOKS[currentBook].testament);
-  // 처음부터 현재 책의 장 선택을 연다 (뒤로 누르면 책 목록으로)
-  const [book, setBook] = useState<number | null>(currentBook);
+  // initialBook이 없으면 현재 책의 장 선택부터, null이면 책 목록부터 연다 (뒤로 누르면 책 목록으로)
+  const [book, setBook] = useState<number | null>(initialBook === undefined ? currentBook : initialBook);
   const [q, setQ] = useState('');
   useBackClose(true, () => (book !== null ? setBook(null) : onClose()));
 

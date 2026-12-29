@@ -35,6 +35,7 @@ export default function Reader({ index, data, active }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerBook, setPickerBook] = useState<number | null>(null);
   const [flashV, setFlashV] = useState<number | undefined>();
   const [studyOpen, setStudyOpen] = useState<number[] | null>(null);
   const [studyTab, setStudyTab] = useState<'explain' | 'xref' | 'lex'>('explain');
@@ -426,11 +427,11 @@ export default function Reader({ index, data, active }: Props) {
         <button className="icon-btn" disabled={!page.history.length} onClick={() => goBack(index)} aria-label="이전 위치">
           <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
-        <button className="title-btn" onClick={() => { clearSel(); setPickerOpen(true); }}>
+        <button className="title-btn" onClick={() => { clearSel(); setPickerBook(book); setPickerOpen(true); }}>
           <span className="title-txt">{BOOKS[book].name} {chapter}{chapUnit}</span>
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
         </button>
-        <ToolIcons />
+        <ToolIcons onOpenBooks={() => { setPickerBook(null); setPickerOpen(true); }} />
       </header>
 
       <div className="pager" ref={pagerRef}>
@@ -526,6 +527,7 @@ export default function Reader({ index, data, active }: Props) {
           data={data}
           currentBook={book}
           currentChapter={chapter}
+          initialBook={pickerBook}
           onClose={() => setPickerOpen(false)}
           onSelect={ref => { setPickerOpen(false); goTo(index, { book: ref.book, chapter: ref.chapter, verse: ref.verse ?? 1 }); }}
         />
