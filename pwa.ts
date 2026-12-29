@@ -126,6 +126,10 @@ export function updatedNotice(): { version: string; items: [string, string[]][] 
 export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.23', [
+    '💡 말씀 풀이: 본문 직역 원칙에 맞춰 해설 용어를 "침례 · 침례자 요한"으로 통일하고 원문·직역 중심으로 해설 품질 강화',
+    '💡 말씀 풀이: 네 칸(말씀의 깊은 이해 · 토막으로 읽기 · 당시 배경 · 앞뒤 흐름) 빈 칸 방지 및 쉬운 풀이 품질 기준 강화',
+  ]],
   ['2.1.22', [
     '🔗 관련 성경 구절: 제목을 "관련 성경 구절"로 바꾸고 가장 밀접한 3곳(구약 인용·평행 복음서 포함 시 최대 5곳)만 엄선해 표시',
     '📜 원어 설명: 1단계 핵심 구절(A)에서 쉬운 일상어로 풀어진 AI 원어 해설 제공',

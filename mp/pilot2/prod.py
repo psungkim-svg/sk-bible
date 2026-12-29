@@ -22,8 +22,11 @@ EXTRA_DEF_F = f'{P2}/cache/extra_defects.json'
 if os.path.exists(EXTRA_DEF_F):
     try:
         _ed = json.load(open(EXTRA_DEF_F))
-        for _k in _ed.get('p1', []):
-            if _k not in DEFECTS.get('p1', []): DEFECTS.setdefault('p1', []).append(_k)
+        for _which in ('p1', 'p2'):
+            for _k in _ed.get(_which, []):
+                if _k not in DEFECTS.get(_which, []): DEFECTS.setdefault(_which, []).append(_k)
+        _p1_set = set(DEFECTS.get('p1', []))
+        DEFECTS['p2'] = [x for x in DEFECTS.get('p2', []) if x not in _p1_set]
         DEFECTS.setdefault('snap', {}).update(_ed.get('snap', {}))
     except Exception: pass
 
@@ -342,8 +345,83 @@ def jrun_j2_multi(verse_tuples):
             all_ok = False; break
     return all_ok
 
+def fix_card_habit_ko(cd):
+    if not isinstance(cd, dict): return False
+    changed = False
+    for sec in ('sum', 'bg', 'flow'):
+        for item in (cd.get(sec) or []):
+            if not isinstance(item, dict): continue
+            old = item.get('t', '')
+            new = C.fix_habit_ko(old)
+            if new != old: item['t'] = new; changed = True
+    for p in (cd.get('parts') or []):
+        if not isinstance(p, dict): continue
+        old_e = p.get('easy', '')
+        new_e = C.fix_habit_ko(old_e)
+        if new_e != old_e: p['easy'] = new_e; changed = True
+        for m in (p.get('mean') or []):
+            if not isinstance(m, dict): continue
+            old_m = m.get('t', '')
+            new_m = C.fix_habit_ko(old_m)
+            if new_m != old_m: m['t'] = new_m; changed = True
+    for d in (cd.get('deb') or []):
+        if not isinstance(d, dict): continue
+        old_i = d.get('issue', '')
+        new_i = C.fix_habit_ko(old_i)
+        if new_i != old_i: d['issue'] = new_i; changed = True
+        for vw in (d.get('views') or []):
+            if not isinstance(vw, dict): continue
+            old_v = vw.get('t', '')
+            new_v = C.fix_habit_ko(old_v)
+            if new_v != old_v: vw['t'] = new_v; changed = True
+    return changed
+
+def card_gate_check(card, expected_parts=None):
+    sums = [x for x in (card.get('sum') or []) if isinstance(x, dict) and (x.get('t') or '').strip()]
+    sum_chars = sum(len((x.get('t') or '').strip()) for x in sums)
+    bgs = [x for x in (card.get('bg') or []) if isinstance(x, dict) and (x.get('t') or '').strip()]
+    flows = [x for x in (card.get('flow') or []) if isinstance(x, dict) and (x.get('t') or '').strip()]
+    parts = [p for p in (card.get('parts') or []) if isinstance(p, dict) and (p.get('lit') or '').strip()]
+    reasons = []
+    if len(sums) < 3 or sum_chars < 260:
+        reasons.append(f'깊은이해 {len(sums)}문장/{sum_chars}자')
+    if len(bgs) < 1:
+        reasons.append('맥락 0문장')
+    if len(flows) < 1:
+        reasons.append('흐름 0문장')
+    if not parts:
+        reasons.append('parts 0개')
+    else:
+        if expected_parts is not None and len(parts) < expected_parts:
+            reasons.append(f'토막누락 {len(parts)}/{expected_parts}개')
+        if any(not (p.get('easy') or '').strip() or C.norm(p.get('easy', '')) == C.norm(p.get('lit', '')) for p in parts):
+            reasons.append('쉬운풀이 직역복제/누락')
+        if any(len([m for m in (p.get('mean') or []) if isinstance(m, dict) and (m.get('t') or '').strip()]) < 1 for p in parts):
+            reasons.append('토막의미 0문장')
+    return (len(reasons) == 0), ', '.join(reasons)
+
+def prog_can_survive_gate(pr):
+    res = (pr or {}).get('res') or []
+    if not res: return False
+    alive = lambda r: not r.get('prog') and (not r.get('j1') or r['j1'].get('ok')) and (not r.get('j2') or r['j2'].get('ok'))
+    sums = [r for r in res if r.get('sec') == '요약' and alive(r)]
+    sum_chars = sum(len((r.get('t') or '').strip()) for r in sums)
+    bgs = [r for r in res if r.get('sec') == '배경' and alive(r)]
+    flows = [r for r in res if r.get('sec') == '흐름' and alive(r)]
+    part_ns = sorted({r['part'] for r in res if 'part' in r and r.get('sec') == '쉬운' and (r.get('lit') or '').strip()})
+    if len(sums) < 3 or sum_chars < 260 or len(bgs) < 1 or len(flows) < 1 or not part_ns:
+        return False
+    for n in part_ns:
+        e = [r for r in res if r.get('part') == n and r.get('sec') == '쉬운' and alive(r) and (r.get('t') or '').strip() and C.norm(r.get('t', '')) != C.norm(r.get('lit', ''))]
+        m = [r for r in res if r.get('part') == n and r.get('sec') == '의미' and alive(r) and (r.get('t') or '').strip()]
+        if not e or not m:
+            return False
+    return True
+
 def finalize_verse_if_ready(b, c, v):
     k = f'{b}_{c}_{v}'; pr = load(f'{P2}/outp/{k}.prog.json')
+    if not prog_can_survive_gate(pr):
+        return bool(final(b, c, v))
     for r in pr['res']:
         if r['prog']: continue
         j1 = r.get('j1')
@@ -365,43 +443,43 @@ def final(b, c, v):
     raw = json.load(open(f'{P2}/outp/{k}.json')); res = pr['res']; ck = meta['check']
     ok = lambda r: not r['prog'] and r.get('j', {}).get('ok')
     S = lambda r: [{'n': ck.get(str(s.get('s')), {}).get('name', str(s.get('s'))), 'q': str(s.get('q', ''))[:400]} for s in r.get('src') or []]
-    T = lambda r: {'t': r['t'], 's': S(r)}
+    T = lambda r: {'t': C.fix_habit_ko(r['t']), 's': S(r)}
     card = {'sum': [T(r) for r in res if r['sec'] == '요약' and ok(r)], 'parts': [], 'bg': [T(r) for r in res if r['sec'] == '배경' and ok(r)],
             'flow': [T(r) for r in res if r['sec'] == '흐름' and ok(r)], 'deb': []}
-    for n in sorted({r['part'] for r in res if 'part' in r}):
+    all_part_ns = sorted({r['part'] for r in res if 'part' in r and r.get('sec') == '쉬운' and (r.get('lit') or '').strip()})
+    for n in all_part_ns:
         e = [r for r in res if r.get('part') == n and r['sec'] == '쉬운']
         if not e or not e[0].get('lit'): continue
         mean_ok = [T(r) for r in res if r.get('part') == n and r['sec'] == '의미' and ok(r)]
-        if ok(e[0]):
-            easy_t = e[0]['t']
-        elif mean_ok:
-            # 쉬운 풀이만 탈락하고 의미 문장들은 통과한 경우: 토막 직역과 통과한 의미가 통째로 날아가지 않도록 직역으로 안전 대체
-            easy_t = e[0]['lit']
+        if ok(e[0]) and C.norm(e[0].get('t', '')) != C.norm(e[0].get('lit', '')) and mean_ok:
+            easy_t = C.fix_habit_ko(e[0]['t'])
         else:
             continue
         card['parts'].append({'lit': e[0]['lit'], 'easy': easy_t, 'warn': bool(e[0].get('warn')), 'mean': mean_ok})
     gl = [r for r in res if r['sec'] == '갈림' and ok(r)]
     for i in sorted({r['di'] for r in gl}):
         rs = [r for r in gl if r['di'] == i]
-        if len(rs) >= 2: card['deb'].append({'issue': rs[0]['issue'], 'views': [T(r) for r in rs]})
+        if len(rs) >= 2: card['deb'].append({'issue': C.fix_habit_ko(rs[0]['issue']), 'views': [T(r) for r in rs]})
     if not card['deb']:
         for p in card['parts']: p['warn'] = False
+    fix_card_habit_ko(card)
     tot = len(res); bad = sum(1 for r in res if not ok(r))
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
     sum_chars = sum(len((x.get('t') or '').strip()) for x in card['sum'])
     prod_p = f'{P2}/prod/{k}.json'
     bak_p = f'{P2}/prod/{k}.bak.json'
-    if len(card['sum']) < 3 or sum_chars < 260 or not card['parts']:
+    ok_gate, gate_why = card_gate_check(card, expected_parts=len(all_part_ns))
+    if not ok_gate:
         gt = load(GATE_TRIES_F) if os.path.exists(GATE_TRIES_F) else {}
         gt[k] = int(gt.get(k, 0)) + 1
         save(GATE_TRIES_F, gt)
         if os.path.exists(bak_p):
-            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 재작성 실패 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장/{sum_chars}자, parts {len(card["parts"])}개 → 기존 카드 복원)', flush=True)
+            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 재작성 실패 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} ({gate_why} → 기존 카드 복원)', flush=True)
             os.replace(bak_p, prod_p)
             sent = set(sent_set()); sent.add(k); save(f'{P2}/prod/sent.json', sorted(sent))
             rew_remove([k])
         else:
-            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 신규 확정 보류 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} (깊은이해 {len(card["sum"])}문장/{sum_chars}자, parts {len(card["parts"])}개 → 미완료 유지)', flush=True)
+            print(f'  [최종확정 게이트 차단] {b}_{c} ({k}) 신규 확정 보류 (시도 {gt[k]}/3) — 검사 탈락 {bad}/{tot} ({gate_why} → 미완료 유지)', flush=True)
             if gt[k] >= 3:
                 print(f'  [최종확정 게이트 3회 상한] {k} — 목록에 남기고 다음으로 이동', flush=True)
         for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
@@ -421,10 +499,11 @@ def upload(b, c):
         if k in sent: continue
         try:
             cd = load(f'{P2}/prod/{k}.json')
-            s_list = cd.get('sum') or []
-            s_chars = sum(len((x.get('t') or '').strip()) for x in s_list if isinstance(x, dict))
-            if not s_list or len(s_list) < 3 or s_chars < 260 or not cd.get('parts'):
-                print(f'  [업로드 방어선 경고] {k}: sum {len(s_list)}문장/{s_chars}자, parts {len(cd.get("parts") or [])}개 → mp-put 및 sent 제외', flush=True)
+            if fix_card_habit_ko(cd):
+                save(f'{P2}/prod/{k}.json', cd, indent=1)
+            ok_gate, gate_why = card_gate_check(cd)
+            if not ok_gate:
+                print(f'  [업로드 방어선 경고] {k}: {gate_why} → mp-put 및 sent 제외', flush=True)
                 continue
             todo.append(k)
         except Exception as e:
@@ -454,13 +533,20 @@ def write_group(b, c, vs, model):
         try: v = int(x.get('v', 0))
         except Exception: continue
         if v in vs:
-            # 4-1 & [3]: 빈 칸 방지 및 말씀의 깊은 이해 분량(3~5문장, 300~600자) 확인
+            # 4-1 & [3]: 네 칸 모두 완결 + 쉬운 풀이 직역 복제 금지 + 말씀의 깊은 이해 분량(3~5문장, 300~600자) 확인
             if not (x.get('summary') and x.get('background') and x.get('flow') and x.get('parts')):
                 print(f'  빈 칸 있음 {b}_{c}_{v} ({d.get("model")}) → 다시 쓰기 대상', flush=True); continue
             sum_list = [s for s in (x.get('summary') or []) if isinstance(s, dict) and (s.get('t') or '').strip()]
             sum_chars = sum(len((s.get('t') or '').strip()) for s in sum_list)
+            bg_list = [s for s in (x.get('background') or []) if isinstance(s, dict) and (s.get('t') or '').strip()]
+            fl_list = [s for s in (x.get('flow') or []) if isinstance(s, dict) and (s.get('t') or '').strip()]
+            pts = [p for p in (x.get('parts') or []) if isinstance(p, dict) and (p.get('lit') or '').strip()]
             if len(sum_list) < 3 or sum_chars < 260:
                 print(f'  깊은 이해 분량 미달 {b}_{c}_{v} ({len(sum_list)}문장/{sum_chars}자, {d.get("model")}) → 다시 쓰기 대상', flush=True); continue
+            if len(bg_list) < 2 or len(fl_list) < 2 or not pts:
+                print(f'  배경/흐름/토막 분량 미달 {b}_{c}_{v} (배경 {len(bg_list)}/흐름 {len(fl_list)}/토막 {len(pts)}, {d.get("model")}) → 다시 쓰기 대상', flush=True); continue
+            if any(not (p.get('easy') or '').strip() or C.norm(p.get('easy', '')) == C.norm(p.get('lit', '')) or not (p.get('meaning') or []) for p in pts):
+                print(f'  쉬운풀이 직역복제 또는 토막의미 누락 {b}_{c}_{v} ({d.get("model")}) → 다시 쓰기 대상', flush=True); continue
             save(f'{P2}/outp/{b}_{c}_{v}.json', {'card': x, 'model': d.get('model'), 's': d['_s']}, indent=1); got.append(v)
     print(f'  {g} {d.get("model")} {d["_s"]}s 받은 절 {got}', flush=True)
     if not got: return 'fail'
@@ -600,9 +686,8 @@ def rewrite_defect_group(b, c, vs):
             pr = load(f'{P2}/outp/{k}.prog.json')
             tot_s = len(pr.get('res') or [])
             bad_s = sum(1 for x in (pr.get('res') or []) if x.get('prog'))
-            sum_ok = sum(1 for x in (pr.get('res') or []) if x.get('sec') == '요약' and not x.get('prog'))
-            if sum_ok < 3:
-                print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — 기계검사 탈락 {bad_s}/{tot_s} (깊은이해 생존 {sum_ok}문장)', flush=True)
+            if not prog_can_survive_gate(pr):
+                print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — 기계검사 4칸 완결 미달 (탈락 {bad_s}/{tot_s})', flush=True)
                 for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
                     if os.path.exists(fn): os.remove(fn)
             else:
@@ -617,23 +702,37 @@ def rewrite_defect_group(b, c, vs):
             if try_no >= 3:
                 print(f'  {ckey} 재작성 3회 실패 — j1 검사 실패 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
             continue
-        jrun_j2_multi([(b, c, v) for v in passed_vs])
+        j2_vs = []
+        for v in passed_vs:
+            k = f'{b}_{c}_{v}'
+            pr = load(f'{P2}/outp/{k}.prog.json')
+            if not prog_can_survive_gate(pr):
+                print(f'  {ckey} ({k}) 재작성 {try_no}회 실패 — j1 후 4칸 완결 미달 (j2 생략)', flush=True)
+                for fn in (f'{P2}/outp/{k}.json', f'{P2}/outp/{k}.prog.json'):
+                    if os.path.exists(fn): os.remove(fn)
+            else:
+                j2_vs.append(v)
+        if not j2_vs:
+            if try_no >= 3:
+                print(f'  {ckey} 재작성 3회 실패 — j1 불합격 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
+            continue
+        jrun_j2_multi([(b, c, v) for v in j2_vs])
         if is_j2_exhausted():
-            print(f'  {ckey} 재작성 {try_no}회 실패 {passed_vs} — j2 한도 소진', flush=True)
+            print(f'  {ckey} 재작성 {try_no}회 실패 {j2_vs} — j2 한도 소진', flush=True)
             if try_no >= 3:
                 print(f'  {ckey} 재작성 3회 실패 — j2 한도 소진 (3회 상한 도달, 결함 목록에 남겨 두고 종료)', flush=True)
                 ts = load(J2_EXH_F).get('ts', '') if os.path.exists(J2_EXH_F) else ''
                 clean_exit(f'j2 오늘 한도 다 씀 ({ts}) → 재작성 멈추고 정상 종료(exit 0)')
             continue
         sent = set(sent_set())
-        for v in passed_vs:
+        for v in j2_vs:
             k = f'{b}_{c}_{v}'
             if os.path.exists(f'{P2}/prod/{k}.json') and not os.path.exists(f'{P2}/prod/{k}.bak.json'):
                 os.replace(f'{P2}/prod/{k}.json', f'{P2}/prod/{k}.bak.json')
             sent.discard(k)
         save(f'{P2}/prod/sent.json', sorted(sent))
         all_ok = True
-        for v in passed_vs:
+        for v in j2_vs:
             k = f'{b}_{c}_{v}'
             finalize_verse_if_ready(b, c, v)
             if is_defect_pending(k):
@@ -643,7 +742,7 @@ def rewrite_defect_group(b, c, vs):
             else:
                 rew_add([k])
         upload(b, c)
-        if all_ok and len(passed_vs) == len(valid_vs):
+        if all_ok and len(j2_vs) == len(valid_vs):
             return 'ok'
         if try_no >= 3:
             print(f'  {ckey} 재작성 3회 실패 — 검사 탈락 (목록에 남겨 두고 다음 장으로 이동)', flush=True)
@@ -732,14 +831,16 @@ def judge_loop():
             k = os.path.basename(pf)[:-10]
             if os.path.exists(f'{P2}/prod/{k}.json') or k in sent_set() or not meta_ok(k): continue
             pr = load(pf)
+            b, c, v = map(int, k.split('_'))
+            if not prog_can_survive_gate(pr):
+                final(b, c, v)
+                continue
             unjudged_j1 = [r for r in pr.get('res', []) if not r.get('prog') and not r.get('j1')]
             need_j2 = [r for r in pr.get('res', []) if not r.get('prog') and (r.get('j1') or {}).get('ok') and not r.get('j2')]
             if not unjudged_j1 and need_j2:
-                b, c, v = map(int, k.split('_'))
                 j2_ready.append((b, c, v))
                 touched_chaps.add((b, c))
             elif not unjudged_j1 and not need_j2:
-                b, c, v = map(int, k.split('_'))
                 if finalize_verse_if_ready(b, c, v): did += 1
         if j2_ready:
             jrun_j2_multi(j2_ready)
@@ -754,7 +855,14 @@ def judge_loop():
             if is_j2_exhausted(): break
             g_key = (b, c, tuple(vs_raw))
             vs = [v for v in vs_raw if os.path.exists(f'{P2}/outp/{b}_{c}_{v}.prog.json') and meta_ok(f'{b}_{c}_{v}')]
-            todo = [v for v in vs if not os.path.exists(f'{P2}/prod/{b}_{c}_{v}.json') and f'{b}_{c}_{v}' not in sent_set()]
+            todo_raw = [v for v in vs if not os.path.exists(f'{P2}/prod/{b}_{c}_{v}.json') and f'{b}_{c}_{v}' not in sent_set()]
+            todo = []
+            for v in todo_raw:
+                pr_v = load(f'{P2}/outp/{b}_{c}_{v}.prog.json')
+                if not prog_can_survive_gate(pr_v):
+                    final(b, c, v)
+                else:
+                    todo.append(v)
             if not todo: continue
             tick()
             # 5-1: 구글 j1을 먼저 실행
@@ -762,7 +870,12 @@ def judge_loop():
             if not ok1 and fails.get(g_key, 0) >= 1:
                 ok1 = jrun_j1(b, c, todo, BACKUP, 24000, chunk=20, tries=2, effort='high')
             if ok1:
-                for v in todo: j2_ready.append((b, c, v))
+                for v in todo:
+                    pr_v = load(f'{P2}/outp/{b}_{c}_{v}.prog.json')
+                    if prog_can_survive_gate(pr_v):
+                        j2_ready.append((b, c, v))
+                    else:
+                        final(b, c, v)
                 touched_chaps.add((b, c))
             else:
                 fails[g_key] = fails.get(g_key, 0) + 1
@@ -977,9 +1090,130 @@ def audit_and_trace_once():
     save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
                 'zero_cnt': len(zero_ks), 'new_reg': new_reg})
 
+def quality_upgrade_v4_once():
+    flag = f'{P2}/cache/quality_v4_done.json'
+    if os.path.exists(flag): return
+    print('=== [품질 개편 v4] 서버 23절 침례 용어 즉시 교정 및 1·2순위 미달 카드 재작성 등록 ===', flush=True)
+    sent = set(sent_set())
+    serye_fixed = []
+    for b, chs in [(39, range(1, 29)), (40, range(1, 17))]:
+        for c in chs:
+            lv = live_chap(b, c)
+            for v_s, d1_cd in lv.items():
+                k = f'{b}_{c}_{v_s}'
+                pf = f'{P2}/prod/{k}.json'
+                cd = load(pf) if os.path.exists(pf) else d1_cd
+                ch_d1 = fix_card_habit_ko(d1_cd)
+                ch_loc = fix_card_habit_ko(cd)
+                if ch_d1 or ch_loc or not os.path.exists(pf):
+                    target_cd = d1_cd if ch_d1 else cd
+                    fix_card_habit_ko(target_cd)
+                    save(pf, target_cd, indent=1)
+                if ch_d1 or ch_loc:
+                    serye_fixed.append(k)
+                sent.add(k)
+    save(f'{P2}/prod/sent.json', sorted(sent))
+    # prod 폴더 내 나머지 파일도 세례 -> 침례 전수 교정
+    for fn in sorted(os.listdir(f'{P2}/prod')):
+        if not fn.endswith('.json') or fn.endswith('.bak.json') or fn.count('_') != 2: continue
+        k = fn[:-5]
+        pf = f'{P2}/prod/{fn}'
+        try:
+            cd = load(pf)
+            if fix_card_habit_ko(cd):
+                save(pf, cd, indent=1)
+                if k not in serye_fixed: serye_fixed.append(k)
+        except Exception: pass
+    serye_fixed.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    uploaded_serye = 0
+    for i in range(0, len(serye_fixed), 8):
+        part = serye_fixed[i:i + 8]
+        items = [{'b': int(k.split('_')[0]), 'c': int(k.split('_')[1]), 'v': int(k.split('_')[2]), 'card': load(f'{P2}/prod/{k}.json')} for k in part]
+        r = api({'step': 'mp-put', 'q': 'x', 'items': items})
+        if r.get('ok'): uploaded_serye += len(part)
+        else: print('  침례 교정 업로드 실패:', str(r)[:200], flush=True)
+    print(f'  [침례 용어 일괄 교정 및 서버 반영 완료] {uploaded_serye}/{len(serye_fixed)}절: {", ".join(serye_fixed)}', flush=True)
+
+    # 1순위(p1: sum==0 또는 배경0/흐름0/직역복제/의미0) 및 2순위(p2: sum 1~2문장 또는 260자 미만) 분류·등록
+    ed = load(EXTRA_DEF_F) if os.path.exists(EXTRA_DEF_F) else {'p1': [], 'p2': [], 'snap': {}}
+    p1_list = list(DEFECTS.get('p1', []))
+    p2_list = list(DEFECTS.get('p2', []))
+    snap = DEFECTS.setdefault('snap', {})
+    ed_snap = ed.setdefault('snap', {})
+    p1_sum0_cnt = 0
+    p1_sec_cnt = 0
+    p2_short_cnt = 0
+    ok_4sec_cnt = 0
+    all_requeue = []
+    for fn in sorted(os.listdir(f'{P2}/prod')):
+        if not fn.endswith('.json') or fn.endswith('.bak.json') or fn.count('_') != 2: continue
+        k = fn[:-5]
+        try:
+            cd = load(f'{P2}/prod/{fn}')
+            sums = [x for x in (cd.get('sum') or []) if isinstance(x, dict) and (x.get('t') or '').strip()]
+            sum_chars = sum(len((x.get('t') or '').strip()) for x in sums)
+            ok_gate, _ = card_gate_check(cd)
+            h = card_hash(cd)
+            if len(sums) == 0:
+                p1_sum0_cnt += 1
+                if k not in p1_list: p1_list.append(k)
+                snap[k] = h; ed_snap[k] = h; all_requeue.append(k)
+            elif len(sums) < 3 or sum_chars < 260:
+                p2_short_cnt += 1
+                if k not in p1_list and k not in p2_list: p2_list.append(k)
+                snap[k] = h; ed_snap[k] = h; all_requeue.append(k)
+            elif not ok_gate:
+                p1_sec_cnt += 1
+                if k not in p1_list: p1_list.append(k)
+                snap[k] = h; ed_snap[k] = h; all_requeue.append(k)
+            else:
+                ok_4sec_cnt += 1
+        except Exception: pass
+    p1_set = set(p1_list)
+    p2_list = [x for x in p2_list if x not in p1_set]
+    p1_list.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    p2_list.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    DEFECTS['p1'] = p1_list
+    DEFECTS['p2'] = p2_list
+    ed['p1'] = p1_list
+    ed['p2'] = p2_list
+    save(EXTRA_DEF_F, ed)
+    if all_requeue:
+        rew_remove(all_requeue)
+    save(GATE_TRIES_F, {})
+    print(f'  [재작성 우선순위 등록] 1순위(p1) 총 {len(p1_list)}절 (sum 0문장 {p1_sum0_cnt}절 + 빈칸·직역복제 {p1_sec_cnt}절) | 2순위(p2) {len(p2_list)}절 (1~2문장 {p2_short_cnt}절) | 4칸 완결 통과: {ok_4sec_cnt}절', flush=True)
+
+    # 대기열(outp) 중 4칸 완결 기준 미달 초안 정리 및 생존 초안 용어 교정
+    cleaned_q = 0
+    kept_q = 0
+    for pf in sorted(glob.glob(f'{P2}/outp/*.prog.json')):
+        k = os.path.basename(pf)[:-10]
+        oj = f'{P2}/outp/{k}.json'
+        try:
+            pr = load(pf)
+            for r in pr.get('res') or []:
+                if isinstance(r.get('t'), str): r['t'] = C.fix_habit_ko(r['t'])
+            if not prog_can_survive_gate(pr):
+                for fn in (oj, pf):
+                    if os.path.exists(fn): os.remove(fn)
+                cleaned_q += 1
+            else:
+                save(pf, pr, indent=1)
+                if os.path.exists(oj):
+                    raw_o = load(oj)
+                    if isinstance(raw_o.get('card'), dict):
+                        raw_o['card'] = C.clean(raw_o['card'])
+                        save(oj, raw_o, indent=1)
+                kept_q += 1
+        except Exception: pass
+    print(f'  [검사 대기열 정리] 4칸 미달 초안 {cleaned_q}개 정리 (재작성 예정) | 4칸 완결 대기열 {kept_q}개 유지', flush=True)
+    save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
+                'serye_fixed': serye_fixed, 'p1_cnt': len(p1_list), 'p2_cnt': len(p2_list), 'ok_4sec_cnt': ok_4sec_cnt, 'cleaned_q': cleaned_q, 'kept_q': kept_q})
+
 if __name__ == '__main__':
     v3_init_once()
     sync_d1_missing()
+    quality_upgrade_v4_once()
     if 'init_v3' in sys.argv:
         audit_and_trace_once()
         sys.exit(0)

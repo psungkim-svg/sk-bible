@@ -1,4 +1,4 @@
-# 💡 묶음: 한 번에 여러 절 (같은 단락) — 자료는 한 번만 넣음 + 앱 내장 자료(구약인용·관주·문단제목·용어/지명사전·쉬운성경·STEPBible 원어문법) 및 공개 주석 18종·T4T·TW·각주 연결
+# 💡 묶음: 한 번에 여러 절 (같은 단락) — 자료는 한 번만 넣음 + 앱 내장 자료(구약인용·관주·문단제목·용어/지명사전·STEPBible 원어문법) 및 공개 주석 18종·T4T·TW·각주 연결 (원문·직역 중심, 기존 한국어 역본 배제)
 import json, os, re, sys
 import build2 as B
 from build import greek, lits, KB, DEFS, KNAME, MS, SRC, SK
@@ -10,16 +10,24 @@ def _load_opt(fn):
     return json.load(open(p)) if os.path.exists(p) else {}
 OTQ = _load_opt('otq.json')
 XREF = _load_opt('xref.json')
-KHEADS = _load_opt('kheads.json')
 BSBH = _load_opt('bsb-headings.json')
 DCT = _load_opt('dict.json')
 GEO = _load_opt('geo.json')
 TYPE_KO = {'R': '지역', 'C': '도시·성읍', 'M': '산', 'W': '강·바다·호수', 'V': '골짜기', 'I': '섬', 'L': '장소'}
 
+def _clean_habit_ko(s):
+    if not isinstance(s, str) or not s: return ''
+    return s.replace('세례 요한', '침례자 요한').replace('세례요한', '침례자 요한').replace('세례자 요한', '침례자 요한').replace('세례', '침례')
+
 def _ref_ko(b, c, v1, v2=None):
     try:
         v2 = v2 or v1
-        txts = [KB[b][c - 1][v - 1] for v in range(v1, min(v2 + 1, len(KB[b][c - 1]) + 1)) if 0 < v <= len(KB[b][c - 1])]
+        L_ref = lits(b, c) if b >= 39 else {}
+        txts = []
+        for v in range(v1, min(v2 + 1, len(KB[b][c - 1]) + 1)):
+            if not (0 < v <= len(KB[b][c - 1])): continue
+            lt = (L_ref.get(str(v)) or {}).get('lit', '') if L_ref else ''
+            txts.append(lt if lt else _clean_habit_ko(KB[b][c - 1][v - 1]))
         if not txts: return ''
         ref = f'{ALL_BKS[b]} {c}:{v1}' + (f'-{v2}' if v2 > v1 else '')
         return f'{ref} "{" ".join(txts)}"'
@@ -37,14 +45,15 @@ def build_group(b, c, vs):
     fn_ch = _load_ha('footnotes', bi, c)
     tw_ch = _load_ha('tw', bi, c)
 
-    check = {}; lines = [f'[구절들] {KNAME[b]} {c}:{",".join(map(str, vs))}  (아래 대상 구절마다 따로 완전한 풀이를 씀)']
+    check = {}; lines = [f'[구절들] {KNAME[b]} {c}:{",".join(map(str, vs))}  (아래 대상 구절마다 따로 완전한 풀이를 씀 · 모든 용어는 원문과 본문 직역 기준)']
     ctx_vs = sorted({x for v in vs for x in (v - 2, v - 1, v + 1, v + 2) if 0 < x <= len(KB[b][c - 1]) and x not in vs})
     ctx_lines = []
     if ctx_vs:
-        lines.append('[주변 문맥 구절 (본문)]')
+        lines.append('[주변 문맥 구절 (본문 직역)]')
         for x in ctx_vs:
             lit_x = (L.get(str(x)) or {}).get('lit', '')
-            cl = f'- {c}:{x} 직역: {lit_x} | 개역개정: {kv(x)}'
+            if not lit_x: continue
+            cl = f'- {c}:{x} 직역: {lit_x}'
             lines.append(cl); ctx_lines.append(cl)
     for v in vs:
         gw = greek(b, c, v)
@@ -63,7 +72,7 @@ def build_group(b, c, vs):
 
     lines.append('\n[자료]  (src 의 s 에는 자료 번호를, q 에는 그 자료의 원문을 한 글자도 바꾸지 말고 이어진 그대로 15~400자)')
     h_parts = []
-    for src_h, label in [(KHEADS, '개역개정'), (BSBH, 'BSB')]:
+    for src_h, label in [(BSBH, 'BSB')]:
         ch_h = (src_h.get(str(b)) or {}).get(str(c)) or []
         for item in ch_h:
             if isinstance(item, list) and len(item) >= 2:
@@ -77,10 +86,14 @@ def build_group(b, c, vs):
     new_tr = lambda x: (B.TR.get(str(b)) or [[]] * 99)[c - 1][x - 1]
     easy_tr = lambda x: ((getattr(B, 'EASY', {}) or {}).get(str(b)) or [[]] * 99)[c - 1][x - 1] if getattr(B, 'EASY', None) else ''
     for v in vs:
+        # 기존 한국어 역본(T1 개역개정, T2 새번역, T7 쉬운성경)은 작성 AI 프롬프트(lines)에는 절대 넣지 않고, 기존 대기열 호환용 check 사전에만 유지
         for sid, name, t in [
             ('T1', '개역개정', kv(v)),
             ('T2', '새번역', new_tr(v)),
             ('T7', '쉬운성경', easy_tr(v)),
+        ]:
+            if t: check[f'{sid}_{v}'] = {'name': name, 'text': t, 'kind': 'tr'}
+        for sid, name, t in [
             ('T3', 'BSB', B.hao('BSB', b, c)(v, '')),
             ('T4', 'KJV', B.hao('eng_kjv', b, c)(v, '')),
             ('T5', 'NET', B.hao('eng_net', b, c)(v, '')),
@@ -134,17 +147,21 @@ def build_group(b, c, vs):
     d_entries = {}
     ck = f'{b}.{c}'
     vset = set(vs) | {x for v in vs for x in (v - 1, v + 1)}
-    v_kor_text = ' '.join(kv(x) for x in vset if kv(x))
+    v_search_text = ' '.join(((L.get(str(x)) or {}).get('lit', '') + ' ' + _clean_habit_ko(kv(x))) for x in vset)
     dch = (DCT.get('ch') or {}).get(ck) or []
     dt_list = DCT.get('t') or []
     for i in range(0, len(dch) - 1, 2):
         tidx, vn = dch[i], dch[i + 1]
         if vn in vset and 0 <= tidx < len(dt_list):
             t_it = dt_list[tidx]
-            d_entries[f'용어:{t_it[0]}'] = f'{t_it[0]}: {t_it[2]}'
+            t_name = _clean_habit_ko(t_it[0])
+            t_desc = _clean_habit_ko(t_it[2])
+            d_entries[f'용어:{t_name}'] = f'{t_name}: {t_desc}'
     for t_it in dt_list:
-        if len(t_it) >= 3 and len(t_it[0]) >= 2 and t_it[0] in v_kor_text and f'용어:{t_it[0]}' not in d_entries:
-            d_entries[f'용어:{t_it[0]}'] = f'{t_it[0]}: {t_it[2]}'
+        if len(t_it) >= 3 and len(t_it[0]) >= 2:
+            t_name = _clean_habit_ko(t_it[0])
+            if (t_name in v_search_text or t_it[0] in v_search_text) and f'용어:{t_name}' not in d_entries:
+                d_entries[f'용어:{t_name}'] = f'{t_name}: {_clean_habit_ko(t_it[2])}'
     gch = (GEO.get('ch') or {}).get(ck) or [[], []]
     gpl = GEO.get('pl') or []
     dpm = DCT.get('pm') or []
@@ -186,9 +203,9 @@ def build_group(b, c, vs):
     bon_parts = []
     for x in bon_vs:
         lx = (L.get(str(x)) or {}).get('lit', '')
-        kx = kv(x)
-        bon_parts.append(f'{c}:{x} 직역: {lx} | 개역개정: {kx}')
-        bon_parts.append(f'{lx} {kx}'.strip())
+        if not lx: continue
+        bon_parts.append(f'{c}:{x} 직역: {lx}')
+        bon_parts.append(lx.strip())
     if htxt: bon_parts.append(htxt)
     bon_parts.extend(ctx_lines)
     check['본문'] = {'name': '본문 직역·문맥', 'text': '\n'.join(bon_parts), 'kind': 'text'}

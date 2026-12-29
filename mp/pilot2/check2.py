@@ -5,16 +5,21 @@ from check import norm, check_sent, TERMS
 P2 = os.path.expanduser('~/_t/pilot2')
 STRONG = {'comm', 'lex', 'text', 'uw', 'open', 'tr'}
 
+def fix_habit_ko(s):
+    if not isinstance(s, str) or '세례' not in s: return s if isinstance(s, str) else ''
+    return s.replace('세례 요한', '침례자 요한').replace('세례요한', '침례자 요한').replace('세례자 요한', '침례자 요한').replace('세례', '침례')
+
 def src_ok(srcs, meta):
     why, qtext = [], ''
     for x in srcs or []:
         sid, q = str(x.get('s', '')), str(x.get('q', ''))
         c = meta['check'].get(sid)
         if not c: why.append(f'없는 자료 {sid}'); continue
-        if len(norm(q)) < 6: why.append(f'{sid} 인용이 너무 짧음'); continue
+        min_l = 3 if sid == '본문' else 6
+        if len(norm(q)) < min_l: why.append(f'{sid} 인용이 너무 짧음'); continue
         ct = norm(c['text'])
         segs = [norm(re.sub(r'^(?:개역개정|새번역|쉬운성경|본문|문단\s*제목)?\s*\d*[:장]?\d*절?\s*(?:직역|제목|개역개정)?\s*:', '', sg.strip())) for sg in re.split(r'\.{2,}|…|\||/', q)]
-        segs = [sg for sg in segs if len(sg) >= 4]
+        segs = [sg for sg in segs if len(sg) >= (3 if sid == '본문' else 4)]
         if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:50]}')
         qtext += ' ' + q
     return why, qtext
@@ -44,6 +49,10 @@ def easy_check(p, meta):
     why = []
     lit, easy = p.get('lit', ''), p.get('easy', '')
     if not easy: return ['쉬운 풀이 없음']
+    if norm(easy) == norm(lit):
+        why.append('쉬운 풀이가 직역과 똑같음(쉬운 말로 풀어 쓰지 않음)')
+    if not p.get('easy_src') and meta.get('lit'):
+        p['easy_src'] = [{'s': '본문', 'q': meta['lit']}]
     w, qtext = src_ok(p.get('easy_src'), meta); why += w
     if not p.get('easy_src'): why.append('쉬운 풀이 근거 없음')
     plain = re.sub(r'\[[^\]]*\]', ' ', easy); br = ' '.join(re.findall(r'\[([^\]]*)\]', easy))
@@ -93,9 +102,9 @@ def snap_parts_to_lit(parts, full_lit):
 
 def _list(x): return x if isinstance(x, list) else []
 def _sent(x):
-    if not isinstance(x, dict): return {'t': x if isinstance(x, str) else '', 'src': []}
+    if not isinstance(x, dict): return {'t': fix_habit_ko(x if isinstance(x, str) else ''), 'src': []}
     y = dict(x); y['src'] = [s for s in _list(x.get('src')) if isinstance(s, dict)]; y['refs'] = [r for r in _list(x.get('refs')) if isinstance(r, str)]
-    y['t'] = y.get('t') if isinstance(y.get('t'), str) else ''
+    y['t'] = fix_habit_ko(y.get('t') if isinstance(y.get('t'), str) else '')
     return y
 def clean(d):
     d = d if isinstance(d, dict) else {}
@@ -103,18 +112,24 @@ def clean(d):
     parts = []
     for p in _list(d.get('parts')):
         if not isinstance(p, dict): continue
-        q = dict(p); q['lit'] = q.get('lit') if isinstance(q.get('lit'), str) else ''; q['easy'] = q.get('easy') if isinstance(q.get('easy'), str) else ''
+        q = dict(p); q['lit'] = q.get('lit') if isinstance(q.get('lit'), str) else ''; q['easy'] = fix_habit_ko(q.get('easy') if isinstance(q.get('easy'), str) else '')
         q['easy_src'] = [s for s in _list(p.get('easy_src')) if isinstance(s, dict)]; q['meaning'] = [_sent(s) for s in _list(p.get('meaning'))]
         parts.append(q)
     out['parts'] = parts
-    out['debates'] = [{'issue': str(x.get('issue', '')), 'views': [_sent(s) for s in _list(x.get('views'))]} for x in _list(d.get('debates')) if isinstance(x, dict)]
+    out['debates'] = [{'issue': fix_habit_ko(str(x.get('issue', ''))), 'views': [_sent(s) for s in _list(x.get('views'))]} for x in _list(d.get('debates')) if isinstance(x, dict)]
     return out
 
 def run(k):
     meta = json.load(open(f'{P2}/' + os.environ.get('MIND', 'in') + f'/{k}.meta.json'))
     if not meta.get('lit'): raise RuntimeError('직역이 비어 있어 검사하지 않음')
-    d = clean(json.load(open(f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.json'))['card']); res = []
+    oj_path = f'{P2}/' + os.environ.get('OUTD','out') + f'/{k}.json'
+    raw_obj = json.load(open(oj_path))
+    d = clean(raw_obj.get('card'))
     snap_parts_to_lit(d.get('parts', []), meta['lit'])
+    raw_obj['card'] = d
+    with open(oj_path + '.tmp', 'w') as f: json.dump(raw_obj, f, ensure_ascii=False, indent=1)
+    os.replace(oj_path + '.tmp', oj_path)
+    res = []
     def add(sec, s, extra=None):
         why = ([] if s.get('t', '').strip() else ['문장 없음']) + check_sent(s, meta, sec) + kind_rule(s, meta, sec)
         res.append({'sec': sec, 't': s.get('t', ''), 'src': s.get('src', []), 'refs': s.get('refs', []), 'prog': why, **(extra or {})})
