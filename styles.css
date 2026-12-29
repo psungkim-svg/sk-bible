@@ -121,7 +121,7 @@ input, textarea { font: inherit; color: var(--text); }
 .icon-btn:active { background: var(--bg2); }
 .title-btn {
   flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 4px; padding-left: 2px;
-  height: 42px; border-radius: 12px; font-size: var(--menu); font-weight: 700;
+  height: 42px; border-radius: 12px; font-size: calc(var(--menu) + 1px); font-weight: 700;
 }
 .title-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { display: flex; flex-shrink: 0; margin-left: auto; gap: 2px; }
@@ -156,7 +156,7 @@ input, textarea { font: inherit; color: var(--text); }
 }
 [data-wrap="word"] .verse { word-break: keep-all; text-align: left; }
 /* 절 번호: 글 안에 (기본) */
-.vnum { position: relative; font-size: calc(var(--fs) * .66); font-weight: 700; color: var(--vnum); margin-right: .35em; }
+.vnum { position: relative; font-size: calc(var(--fs) * .66 + 1px); font-weight: 700; color: var(--vnum); margin-right: .35em; }
 /* 절 번호: 왼쪽 칸 */
 [data-vnum="hang"] .verse { padding-left: calc(4px + 1.9em); }
 [data-vnum="hang"] .verses .vnum { position: absolute; left: 0; top: calc(var(--vg) / 2); width: calc(var(--fs) * 1.75); text-align: right; line-height: calc(var(--fs) * var(--lh)); margin: 0; }
@@ -202,7 +202,7 @@ input, textarea { font: inherit; color: var(--text); }
 .overlay { position: absolute; inset: 0; background: var(--bg); z-index: 20; display: flex; flex-direction: column; overflow-y: auto; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
 .ov-head { position: sticky; top: 0; z-index: 2; }
-.ov-title { flex: 1; text-align: center; font-weight: 700; font-size: var(--menu); }
+.ov-title { flex: 1; text-align: center; font-weight: 700; font-size: calc(var(--menu) + 1px); }
 .quick { display: flex; gap: 8px; padding: 12px 12px 4px; }
 .quick input, .search-box input, .filter {
   flex: 1; min-width: 0; height: 48px; border-radius: 12px; border: 1.5px solid var(--line);
@@ -220,13 +220,13 @@ input, textarea { font: inherit; color: var(--text); }
 .seg.small button { height: 34px; font-size: var(--menu); padding: 0 10px; white-space: nowrap; }
 .seg .serif { font-family: var(--serif); }
 
-.book-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 12px 24px; }
+.book-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 4px 12px 24px; }
 .book-btn {
   height: 62px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
 }
-.book-btn .abbr { font-size: var(--menu); font-weight: 700; }
-.book-btn .full { font-size: var(--menu); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96%; }
+.book-btn .abbr { font-size: calc(var(--menu) + 1px); font-weight: 700; }
+.book-btn .full { font-size: calc(var(--menu) + 1px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96%; }
 .book-btn.OT .abbr { color: #8a5a2b; }
 .book-btn.NT .abbr { color: #2b5f8a; }
 [data-theme="dark"] .book-btn.OT .abbr { color: #e0b07a; }
@@ -235,7 +235,7 @@ input, textarea { font: inherit; color: var(--text); }
 .book-btn:active, .chap-grid button:active { transform: scale(.96); }
 
 .chap-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; padding: 12px 12px 30px; }
-.chap-grid button { height: 54px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: var(--menu); font-weight: 600; }
+.chap-grid button { height: 54px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: calc(var(--menu) + 1px); font-weight: 600; }
 .chap-grid button.cur { border: 2px solid var(--accent); background: var(--accent-soft); }
 
 /* ================= 일반 화면 (북마크/검색/설정) ================= */
@@ -419,7 +419,7 @@ button.chap-topic.fail { display: block; width: calc(100% - 8px); text-align: le
 
 /* ===== v1.5: 절 선택 메뉴 7개 ===== */
 .selbar-actions { gap: 4px; }
-.selbar-actions > button { min-width: 0; font-size: var(--menu) !important; letter-spacing: -.4px; white-space: nowrap; padding: 0; }
+.selbar-actions > button { min-width: 0; font-size: calc(var(--menu) + 1px) !important; letter-spacing: -.4px; white-space: nowrap; padding: 0; }
 .selbar-actions .orig-ico { font-size: var(--menu); letter-spacing: 0; }
 
 /* 해설 화면 */
@@ -526,9 +526,9 @@ button.chap-topic.tap { display: block; width: calc(100% - 8px); text-align: lef
 .book-btn .full { white-space: normal; word-break: break-all; overflow: visible; line-height: 1.15; text-align: center; letter-spacing: -.5px; }
 .slider-row .val { width: auto; min-width: 38px; }
 .study-tabs button { white-space: nowrap; letter-spacing: -.6px; padding: 0 2px; }
-.book-grid { grid-template-columns: repeat(3, 1fr); }
+.book-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .book-btn .full { white-space: nowrap; word-break: normal; overflow: hidden; text-overflow: clip; }
-.book-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.book-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .book-btn { min-width: 0; }
 .book-btn .full { white-space: normal; word-break: break-all; max-width: 100%; }
 /* 책 이름이 길면 제목을 두 줄로 (잘리지 않게) */
