@@ -52,11 +52,14 @@ export async function isMpStageA(book: number, chapter: number, verse: number): 
   const d = await loadMpLabels();
   if (!d) return true; // 자료가 없으면 지금처럼 동작 (안전한 기본값)
   const lbl = d[`${book}_${chapter}_${verse}`];
-  return !lbl || lbl === 'A';
+  return !lbl || lbl === 'A' || lbl === 'B';
 }
 
 
 export interface OrigAi {
+  skip?: boolean;
+  label?: string;
+  shared?: boolean;
   summary: string;
   words: { i: number; ko: string; pron?: string; note?: string }[];
   points: { title: string; body: string }[];
@@ -86,6 +89,9 @@ export async function askOrigAi(
   const j = await res.json().catch(() => null);
   if (!res.ok || !j || j.error) throw new Error(j?.error || `서버 오류 (${res.status})`);
   return {
+    skip: !!j.skip,
+    label: j.label ? String(j.label) : undefined,
+    shared: !!j.shared,
     summary: String(j.summary ?? ''),
     words: Array.isArray(j.words) ? j.words : [],
     points: Array.isArray(j.points) ? j.points : [],

@@ -13,6 +13,7 @@ import { useStore } from './store';
 import { getTranslation, TRANSLATIONS } from './translations';
 import { useBackClose } from './utils';
 import OrigBox from './OrigBox';
+import OriginalView from './OriginalView';
 import { hasGnt } from './gntData';
 import { Chev } from './ToolIcons';
 import { BOOKS } from './books';
@@ -395,6 +396,8 @@ function QaItem({ x }: { x: GQa }) {
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
   void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
+  const [origOpen, setOrigOpen] = useState(false);
+  useEffect(() => { setOrigOpen(false); }, [key]);
   return (
     <>
       {/* v2.1.6 🔗 관련 구절 — 해설 맨 위 접힌 칸 (사용자 요청) · 누르면 창으로 (보던 해설 그대로) */}
@@ -407,11 +410,15 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
 
       {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
-      {/* 📜 원문 해석 (신약) — 처음엔 닫혀 있음 · AI 없이 바로 · 인터넷 없이도 (v2.1.21) */}
-      {hasGnt(book) && (
-        <Fold title="📜 원문 해석" note="헬라어 낱말 · 누르면 사전">
-          <OrigBox book={book} chapter={chapter} verses={verses} kor={kor} />
-        </Fold>
+      {/* 📜 원문 해석 (구약 · 신약) — 처음엔 닫혀 있음 · AI 없이 바로 · 원어 AI 해설은 버튼을 누를 때만 */}
+      <Fold title="📜 원문 해석" note={hasGnt(book) ? '헬라어 낱말 · 누르면 사전' : '히브리어 낱말 · 문법 · 뜻'}>
+        <OrigBox book={book} chapter={chapter} verses={verses} kor={kor} />
+        <div className="ai-foot" style={{ marginTop: 10 }}>
+          <button onClick={() => setOrigOpen(true)}>🔍 단어별 분석 · AI 원어 해설 보기</button>
+        </div>
+      </Fold>
+      {origOpen && (
+        <OriginalView data={data} book={book} chapter={chapter} verses={verses} onClose={() => setOrigOpen(false)} />
       )}
 
       {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}

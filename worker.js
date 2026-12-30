@@ -1387,41 +1387,53 @@ async function handleAsk(request, env) {
       });
     }
     if (body.step === 'original') {
-      // 4-6: 신약(b>=39) 구절은 /data/mp-label.json 기준 A 라벨 절에서만 AI 원어 해설 생성 (B·C 절은 건너뜀, 자료 없으면 기본 허용)
+      // 신약(b>=39) 구절은 /data/mp-label.json 기준 A·B 라벨 절에서 AI 원어 해설 생성 (C 절은 건너뜀, 자료 없으면 기본 허용) + D1 절 단위 캐시(or1|b.c.v)
+      let bNum = Number(body.b), cNum = Number(body.c), vNum = Number(body.v);
+      if (!(bNum >= 0 && cNum > 0 && vNum > 0) && typeof q === 'string') {
+        const m = q.trim().match(/^(.+?)\s+(\d+):(\d+)$/);
+        const kb = typeof KO_NAME !== 'undefined' ? KO_NAME : (typeof KBOOKS !== 'undefined' ? KBOOKS : null);
+        if (m && kb) {
+          const bi = kb.indexOf(m[1].trim());
+          if (bi >= 0) { bNum = bi; cNum = Number(m[2]); vNum = Number(m[3]); }
+        }
+      }
       try {
         if (!globalThis._MP_LABEL && env?.ASSETS) {
           const lr = await env.ASSETS.fetch(new URL('/data/mp-label.json', request.url));
           if (lr.ok) globalThis._MP_LABEL = await lr.json();
         }
-        let bNum = Number(body.b), cNum = Number(body.c), vNum = Number(body.v);
-        if (!(bNum >= 0 && cNum > 0 && vNum > 0) && typeof q === 'string') {
-          const m = q.trim().match(/^(.+?)\s+(\d+):(\d+)$/);
-          if (m && typeof KBOOKS !== 'undefined') {
-            const bi = KBOOKS.indexOf(m[1].trim());
-            if (bi >= 0) { bNum = bi; cNum = Number(m[2]); vNum = Number(m[3]); }
-          }
-        }
         if (bNum >= 39 && cNum > 0 && vNum > 0 && globalThis._MP_LABEL) {
           const lbl = globalThis._MP_LABEL[`${bNum}_${cNum}_${vNum}`];
-          if (lbl && lbl !== 'A') {
+          if (lbl && lbl !== 'A' && lbl !== 'B') {
             return json({ skip: true, label: lbl, summary: '', words: [], points: [] });
           }
         }
       } catch {}
+      const origKey = (bNum >= 0 && cNum > 0 && vNum > 0 && (await dbOn(env))) ? `or1|${bNum}.${cNum}.${vNum}` : '';
+      if (origKey) {
+        const hit = await sharedGet(env, origKey);
+        if (hit && !hit.skip && !hit.error && (hit.summary || (Array.isArray(hit.words) && hit.words.length) || (Array.isArray(hit.points) && hit.points.length))) {
+          return json({ ...hit, shared: true });
+        }
+      }
       const words = (Array.isArray(body.words) ? body.words : []).slice(0, 120);
       const list = words.map(w =>
         `${Number(w.i)}. ${clip(w.w, 40)} [${clip(w.tr, 40)}] "${clip(w.en, 60)}" ${clip(w.s, 12)} / ${clip(w.g, 80)}${w.lemma ? ` / 사전형 ${clip(w.lemma, 40)}=${clip(w.lg, 60)}` : ''}`,
       ).join('\n');
       const out = await runLLM(env, ORIGINAL_PROMPT,
         `구절: ${q} (${clip(body.lang, 10)})\n개역개정: ${clip(body.korean, 600)}\n\n원문 단어:\n${list}`);
-      return json({
+      const res = {
         summary: clip(out.summary, 1500),
         words: (Array.isArray(out.words) ? out.words : []).slice(0, 120).map(w => ({
           i: Number(w?.i), ko: clip(w?.ko, 80), pron: clip(w?.pron, 40), note: clip(w?.note, 500),
         })),
         points: (Array.isArray(out.points) ? out.points : []).slice(0, 5)
           .map(p => ({ title: clip(p?.title, 80), body: clip(p?.body, 900) })),
-      });
+      };
+      if (origKey && (res.summary || res.words.length > 0 || res.points.length > 0)) {
+        await sharedPut(env, origKey, res);
+      }
+      return json(res);
     }
     if (body.step === 'find') {
       const cands = (Array.isArray(body.candidates) ? body.candidates : []).slice(0, 10)

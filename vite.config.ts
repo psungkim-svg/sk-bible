@@ -25,6 +25,8 @@ const ASSETS: Record<string, string> = {
   'icons/apple-touch-icon.png': 'apple-touch-icon.png',
   'icons/favicon.png': 'favicon.png',
 };
+// 원어 자료 (구약·신약 원어 단어 자료 · 필요할 때만 내려받음)
+for (let i = 1; i <= 9; i++) { ASSETS[`data/orig-${i}.json`] = `orig-${i}.json`; }
 // 번역 비교 (새번역, 인터넷 될 때만 받음 · BSB는 helloao에서)
 for (let i = 1; i <= 6; i++) { ASSETS[`data/tr-new-${i}.json`] = `tr-new-${i}.json`; }
 
@@ -109,10 +111,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,json}'],
-        globIgnores: ['version.json', 'data/mp-label.json', 'data/tr-*.json', 'data/kb/*.json', 'data/kheads.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
+        globIgnores: ['version.json', 'data/mp-label.json', 'data/orig-*.json', 'data/tr-*.json', 'data/kb/*.json', 'data/kheads.json', 'data/gnt/**', 'data/gntw/**', 'sw-extra.js'],
         // v1.3.15: 원문 자료(약 11MB)는 미리 받지 않고, 처음 볼 때 받아서 폰에 저장 (업데이트가 빨리 끝나도록)
         runtimeCaching: [{
-          urlPattern: ({ url }) => url.pathname.startsWith('/data/gnt/') || url.pathname.startsWith('/data/gntw/'),
+          urlPattern: ({ url }) => url.pathname.startsWith('/data/gnt/') || url.pathname.startsWith('/data/gntw/') || url.pathname.startsWith('/data/orig-'),
           handler: 'CacheFirst',
           options: { cacheName: 'sk-gnt-v1', expiration: { maxEntries: 400 } }
         }],

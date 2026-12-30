@@ -72,7 +72,10 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
     const ctl = new AbortController();
     setAiState('loading');
     askOrigAi(book, chapter, verse, korean, words, ctl.signal)
-      .then(r => { setAi(r); saveAi(aiKey, r); setAiState('idle'); })
+      .then(r => {
+        if (r.skip) { setAllowAi(false); setAiState('idle'); return; }
+        setAi(r); saveAi(aiKey, r); setAiState('idle');
+      })
       .catch(e => { if (!ctl.signal.aborted) { setAiErr((e as Error).message); setAiState('error'); } });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps

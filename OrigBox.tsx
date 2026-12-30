@@ -5,13 +5,98 @@
            이름 괄호는 카드마다 처음 한 번만 (예: 예수스(예수) … 예수스) */
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { EDS_NOTE, type GLex, type GWord, type VarNote, chapLen, loadDef, loadLex, loadVerses, morphLong, morphTag, verseNotes, wordKo } from './gntData';
+import { EDS_NOTE, type GLex, type GWord, type VarNote, chapLen, hasGnt, loadDef, loadLex, loadVerses, morphLong, morphTag, verseNotes, wordKo } from './gntData';
 import { type LitVerse, loadDefKo, loadLitChap } from './litData';
+import { decodeMorph } from './morph';
+import { getVerseWords, type OrigWord } from './orig';
 import { useBackClose } from './utils';
 
 type Loaded = { lex: GLex[]; vs: GWord[][] };
 
 export default function OrigBox({ book, chapter, verses, kor }: { book: number; chapter: number; verses: number[]; kor: string[] }) {
+  if (!hasGnt(book)) return <OtOrigBox book={book} chapter={chapter} verses={verses} />;
+  return <NtOrigBox book={book} chapter={chapter} verses={verses} kor={kor} />;
+}
+
+function OtOrigBox({ book, chapter, verses }: { book: number; chapter: number; verses: number[] }) {
+  const [st, setSt] = useState<{ vs?: OrigWord[][]; err?: string }>({});
+  const [pick, setPick] = useState<{ w: OrigWord; v: number; j: number } | null>(null);
+  const vkey = verses.join(',');
+  useEffect(() => {
+    let live = true;
+    setSt({});
+    setPick(null);
+    Promise.all(verses.map(v => getVerseWords(book, chapter, v)))
+      .then(vs => { if (live) setSt({ vs }); })
+      .catch(() => { if (live) setSt({ err: '원문 자료를 읽지 못했습니다. 인터넷에 한 번 연결된 뒤 다시 열어 주세요.' }); });
+    return () => { live = false; };
+  }, [book, chapter, vkey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (st.err) return <div className="gnt-err">{st.err}</div>;
+  if (!st.vs) return <div className="gnt-wait">원문을 펴는 중…</div>;
+  const vs = st.vs;
+  const hasAram = vs.some(ws => ws.some(w => w[4]?.startsWith('A')));
+  return (
+    <div className="gnt">
+      {vs.map((ws, i) => (
+        <div key={verses[i]} className="gnt-verse">
+          {verses.length > 1 && <div className="gnt-vno">{chapter}:{verses[i]}</div>}
+          {ws.length === 0 ? <div className="gnt-wait">이 절은 히브리어 본문이 없습니다.</div> : (
+            <div className="gnt-words" dir="rtl">
+              {ws.map((w, j) => {
+                const tag = decodeMorph(w[4], false);
+                return (
+                  <button key={j} className={'gw' + (pick && pick.v === verses[i] && pick.j === j ? ' hl' : '')}
+                    onClick={() => setPick({ w, v: verses[i], j })}>
+                    <span className="gw-g heb" dir="rtl">{w[0]}</span>
+                    <span className="gw-k en">{w[2] || w[6] || '\u00a0'}</span>
+                    {tag && <span className="gw-t">{tag}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="gnt-foot">
+        낱말을 누르면 원형 · 발음 · 문법 · 기본 뜻이 열립니다.
+        <br />원문 자료: STEPBible.org TAHOT ({hasAram ? '히브리어 · 아람어' : '히브리어'} 레닌그라드 사본, CC BY 4.0)
+      </div>
+      {pick && <OtLexPop w={pick.w} onClose={() => setPick(null)} />}
+    </div>
+  );
+}
+
+function OtLexPop({ w, onClose }: { w: OrigWord; onClose: () => void }) {
+  useBackClose(true, onClose);
+  const gram = decodeMorph(w[4], false) || w[4];
+  const sn = (w[3] || '').replace(/^H0*/, 'H');
+  return createPortal(
+    <div className="lexpop-bg" onClick={onClose}>
+      <div className="lexpop" onClick={e => e.stopPropagation()} role="dialog">
+        <button className="lexpop-x" onClick={onClose} aria-label="닫기">✕</button>
+        <div className="lexpop-g heb" dir="rtl">{w[0]}</div>
+        <div className="lexpop-lem">
+          {w[5] && <>원형 <b className="heb" dir="rtl">{w[5]}</b> </>}
+          {w[1] && <span className="lexpop-tr">{w[1]}</span>}
+          {sn && <span className="lexpop-sn">{sn}</span>}
+        </div>
+        <div className="lexpop-row">
+          <span>뜻</span>
+          <div>
+            <b>{w[2] || w[6] || '(없음)'}</b>
+            {w[6] && w[2] && w[6] !== w[2] && <> · 사전 기본 뜻: <b>{w[6]}</b></>}
+          </div>
+        </div>
+        {gram && <div className="lexpop-row"><span>문법</span><div>{gram}</div></div>}
+        <div className="lexpop-src">원문 자료: STEPBible.org TAHOT ({w[4]?.startsWith('A') ? '아람어' : '히브리어'} 레닌그라드 사본, CC BY 4.0)</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function NtOrigBox({ book, chapter, verses, kor }: { book: number; chapter: number; verses: number[]; kor: string[] }) {
   const [st, setSt] = useState<{ d?: Loaded; err?: string }>({});
   const [pick, setPick] = useState<{ w: GWord; v: number } | null>(null);
   const [lit, setLit] = useState<Record<string, LitVerse> | null | undefined>(undefined);   // undefined = 받는 중 · null = 못 받음
@@ -111,11 +196,9 @@ function litToksOf(x: LitVerse | undefined, j: number): number[] {
   return x.wm.map((g, t) => (g.includes(j) ? t : -1)).filter(t => t >= 0);
 }
 
-/** 원문 직역 한 줄 · 연결이 있으면 어절마다 누를 수 있음 (v2.0.0: AI 원문 설명은 보이지 않음) */
+/** 원문 직역 한 줄 · 연결이 있으면 어절마다 누를 수 있음 (직역 자료가 없으면 블록 자체를 숨김) */
 function LitBlock({ x, text, on, onTok }: { x: LitVerse | null | undefined; text: string; on: number[] | null; onTok: (t: number, g: number[]) => void }) {
-  if (x === undefined) return <div className="gnt-lit wait">직역을 받는 중…</div>;
-  if (!x) return <div className="gnt-lit wait">원문 직역은 아직 준비 중입니다 (서버가 마태복음부터 차례로 만들고 있습니다)</div>;
-  if (!x.lit) return <div className="gnt-lit wait">이 절의 직역은 검사를 통과하지 못해 다시 만드는 중입니다</div>;
+  if (!x || !x.lit) return null;
   const toks = (text || x.lit).split(' ').filter(Boolean);
   const raw = x.lit.split(' ').filter(Boolean);
   const wm = Array.isArray(x.wm) && x.wm.length === raw.length && raw.length === toks.length ? x.wm : null;
