@@ -103,7 +103,7 @@ function VerseOrig({ data, book, chapter, verse }: { data: BibleData; book: numb
           </div>
           <div className="orig-lang muted">{greek ? '헬라어 신약 (NA28)' : (words.some(w => w[4]?.startsWith('A')) ? '아람어 · 히브리어 구약' : '히브리어 구약 (레닌그라드 사본)')}</div>
 
-          {/* AI 해설 (1단계 A 구절에서만 표시) */}
+          {/* AI 해설 (구약·신약 전체 구절에서 표시) */}
           {allowAi === true && (
           <div className="ai-card orig-ai">
             <div className="ai-head"><span className="ai-badge">AI</span> 원어 해설</div>

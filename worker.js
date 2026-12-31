@@ -664,6 +664,7 @@ async function geminiSse(r) {
 // 시험용 열쇠의 지문(SHA-256)만 둠 · 열쇠를 아는 요청만 저장 없이 바로 돌려 보거나 설정을 바꿀 수 있음
 const INTO_LAB_HASH = '6b1c768e1690e83c7bcbedb7859ff37dcd94881ad7b8c70ad01465bfc3bec4e7';
 const INTO_LAB_HASH2 = 'c08043eb318c90dfc04b2251cf6bb09495129e15dd3f0d17b7ffb70da224ea8a';
+const INTO_LAB_HASH3 = 'aed33fd7b1b68715a66c9cffdc7873395be77ace9ea7676a6c08fcba513fc620';
 
 const INTO_A_PROMPT = `Reasoning: high
 당신은 어려운 성경 구절을 성도가 "아, 그래서 이런 말을 했구나" 하고 무릎을 치게 풀어 주는 성경 교사입니다.
@@ -827,7 +828,7 @@ async function isLab(request) {
   if (!k) return false;
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
   const hex = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
-  return hex === INTO_LAB_HASH || hex === INTO_LAB_HASH2;
+  return hex === INTO_LAB_HASH || hex === INTO_LAB_HASH2 || hex === INTO_LAB_HASH3;
 }
 const intoModels = (ov, base = INTO_MODELS) => {
   if (Array.isArray(ov.models) && ov.models.length) return ov.models.map(String).slice(0, 5);
@@ -1045,7 +1046,7 @@ async function handleAsk(request, env) {
       } catch { return json({ v: {} }); }
     }
     if ((body.step === 'mp-put' || body.step === 'mp-hide') && (await isLab(request)) && (await dbOn(env))) {
-      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 10);
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 40);
       let n = 0;
       for (const it of items) {
         const b = Number(it?.b), c = Number(it?.c), v = Number(it?.v);
@@ -1387,7 +1388,7 @@ async function handleAsk(request, env) {
       });
     }
     if (body.step === 'original') {
-      // 신약(b>=39) 구절은 /data/mp-label.json 기준 A·B 라벨 절에서 AI 원어 해설 생성 (C 절은 건너뜀, 자료 없으면 기본 허용) + D1 절 단위 캐시(or1|b.c.v)
+      // 구약·신약 전체 구절(A·B·C 포함)에서 AI 원어 해설 생성 허용 + D1 절 단위 캐시(or1|b.c.v)
       let bNum = Number(body.b), cNum = Number(body.c), vNum = Number(body.v);
       if (!(bNum >= 0 && cNum > 0 && vNum > 0) && typeof q === 'string') {
         const m = q.trim().match(/^(.+?)\s+(\d+):(\d+)$/);
@@ -1397,18 +1398,6 @@ async function handleAsk(request, env) {
           if (bi >= 0) { bNum = bi; cNum = Number(m[2]); vNum = Number(m[3]); }
         }
       }
-      try {
-        if (!globalThis._MP_LABEL && env?.ASSETS) {
-          const lr = await env.ASSETS.fetch(new URL('/data/mp-label.json', request.url));
-          if (lr.ok) globalThis._MP_LABEL = await lr.json();
-        }
-        if (bNum >= 39 && cNum > 0 && vNum > 0 && globalThis._MP_LABEL) {
-          const lbl = globalThis._MP_LABEL[`${bNum}_${cNum}_${vNum}`];
-          if (lbl && lbl !== 'A' && lbl !== 'B') {
-            return json({ skip: true, label: lbl, summary: '', words: [], points: [] });
-          }
-        }
-      } catch {}
       const origKey = (bNum >= 0 && cNum > 0 && vNum > 0 && (await dbOn(env))) ? `or1|${bNum}.${cNum}.${vNum}` : '';
       if (origKey) {
         const hit = await sharedGet(env, origKey);

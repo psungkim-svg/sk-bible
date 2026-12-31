@@ -48,11 +48,8 @@ export function loadMpLabels(): Promise<Record<string, string> | null> {
   return mpLabelsPromise;
 }
 export async function isMpStageA(book: number, chapter: number, verse: number): Promise<boolean> {
-  if (book < 39) return true;
-  const d = await loadMpLabels();
-  if (!d) return true; // 자료가 없으면 지금처럼 동작 (안전한 기본값)
-  const lbl = d[`${book}_${chapter}_${verse}`];
-  return !lbl || lbl === 'A' || lbl === 'B';
+  void book; void chapter; void verse;
+  return true; // 구약·신약 전체(A·B·C 모든 구절)에서 원문 해석 및 AI 원어 해설 개방
 }
 
 

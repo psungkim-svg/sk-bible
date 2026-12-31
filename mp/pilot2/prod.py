@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.expanduser('~/_t/pilot')); sys.path.insert(0, os.path
 os.environ['MIND'] = '.cache/ing';   # meta(자료 묶음)는 다시 만들 수 있으니 저장 제외 폴더에 (용량)
 os.environ['OUTD'] = 'outp'
 from ext import lab, is_skipped, skip_add   # groq:/or: 는 직접, 나머지는 서버 경유 구글
-import buildg as G, check2 as C
+import buildg as G, check2 as C, orig_ko as OKO
 P2 = os.path.expanduser('~/_t/pilot2'); KEY = open(os.path.expanduser('~/_t/lab.key')).read().strip()
 KB = json.load(open(os.path.expanduser('~/sk-bible/nkrv.json')))
 GOOD = os.environ.get('GOOD', 'gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview,gemini-3.6-flash,gemini-3.5-flash,gemini-3.5-flash-lite,or:z-ai/glm-5.3:free').split(',')   # 12/23 직역(2,740절·눅20)이 크게 앞서 있어 좋은 구글 모델 5개를 💡 쓰기에 투입
@@ -345,9 +345,20 @@ def jrun_j2_multi(verse_tuples):
             all_ok = False; break
     return all_ok
 
-def fix_card_habit_ko(cd):
+def fix_card_habit_ko(cd, b=None, c=None, v=None):
     if not isinstance(cd, dict): return False
     changed = False
+    if b is not None and c is not None and v is not None:
+        try:
+            kor = KB[b][c - 1][v - 1]
+            lit_map = getlit(b, c) or {}
+            lit = lit_map.get(v) or lit_map.get(str(v)) or ' '.join((p.get('lit') or '').strip() for p in (cd.get('parts') or []))
+            if isinstance(lit, dict): lit = lit.get('lit', '')
+            ucd = OKO.transform_card(cd, b, c, v, kor, str(lit or ''))
+            if ucd != cd:
+                cd.clear(); cd.update(ucd); changed = True
+        except Exception:
+            pass
     for sec in ('sum', 'bg', 'flow'):
         for item in (cd.get(sec) or []):
             if not isinstance(item, dict): continue
@@ -462,7 +473,7 @@ def final(b, c, v):
         if len(rs) >= 2: card['deb'].append({'issue': C.fix_habit_ko(rs[0]['issue']), 'views': [T(r) for r in rs]})
     if not card['deb']:
         for p in card['parts']: p['warn'] = False
-    fix_card_habit_ko(card)
+    fix_card_habit_ko(card, b, c, v)
     tot = len(res); bad = sum(1 for r in res if not ok(r))
     card['m'] = raw.get('model'); card['d'] = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d'); card['n'] = [tot - bad, tot]
     sum_chars = sum(len((x.get('t') or '').strip()) for x in card['sum'])
@@ -499,7 +510,8 @@ def upload(b, c):
         if k in sent: continue
         try:
             cd = load(f'{P2}/prod/{k}.json')
-            if fix_card_habit_ko(cd):
+            kb, kc, kv = map(int, k.split('_'))
+            if fix_card_habit_ko(cd, kb, kc, kv):
                 save(f'{P2}/prod/{k}.json', cd, indent=1)
             ok_gate, gate_why = card_gate_check(cd)
             if not ok_gate:
@@ -1210,10 +1222,58 @@ def quality_upgrade_v4_once():
     save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
                 'serye_fixed': serye_fixed, 'p1_cnt': len(p1_list), 'p2_cnt': len(p2_list), 'ok_4sec_cnt': ok_4sec_cnt, 'cleaned_q': cleaned_q, 'kept_q': kept_q})
 
+def quality_upgrade_v5_once():
+    flag = f'{P2}/cache/quality_v5_done.json'
+    if os.path.exists(flag): return
+    print('=== [품질 개편 v5] 마태복음 1:1부터 전 구절 헬라어 원문 기준 통일 및 (개역성경 번역 차이) 괄호 병기 일괄 반영 ===', flush=True)
+    sent = set(sent_set())
+    updated_ks = []
+    for b, chs in [(39, range(1, 29)), (40, range(1, 17))]:
+        for c in chs:
+            lv = live_chap(b, c)
+            for v_s, d1_cd in lv.items():
+                v = int(v_s)
+                k = f'{b}_{c}_{v}'
+                pf = f'{P2}/prod/{k}.json'
+                cd = load(pf) if os.path.exists(pf) else d1_cd
+                ch_d1 = fix_card_habit_ko(d1_cd, b, c, v)
+                ch_loc = fix_card_habit_ko(cd, b, c, v)
+                if ch_d1 or ch_loc or not os.path.exists(pf):
+                    target_cd = cd if os.path.exists(pf) else d1_cd
+                    fix_card_habit_ko(target_cd, b, c, v)
+                    save(pf, target_cd, indent=1)
+                if ch_d1 or ch_loc:
+                    updated_ks.append(k)
+                sent.add(k)
+    save(f'{P2}/prod/sent.json', sorted(sent))
+    for fn in sorted(os.listdir(f'{P2}/prod')):
+        if not fn.endswith('.json') or fn.endswith('.bak.json') or fn.count('_') != 2: continue
+        k = fn[:-5]
+        pf = f'{P2}/prod/{fn}'
+        try:
+            b, c, v = map(int, k.split('_'))
+            cd = load(pf)
+            if fix_card_habit_ko(cd, b, c, v):
+                save(pf, cd, indent=1)
+                if k not in updated_ks: updated_ks.append(k)
+        except Exception: pass
+    updated_ks.sort(key=lambda x: tuple(map(int, x.split('_'))))
+    uploaded_cnt = 0
+    for i in range(0, len(updated_ks), 8):
+        part = updated_ks[i:i + 8]
+        items = [{'b': int(k.split('_')[0]), 'c': int(k.split('_')[1]), 'v': int(k.split('_')[2]), 'card': load(f'{P2}/prod/{k}.json')} for k in part]
+        r = api({'step': 'mp-put', 'q': 'x', 'items': items})
+        if r.get('ok'): uploaded_cnt += len(part)
+        else: print('  원문·개역 대조 업로드 실패:', str(r)[:200], flush=True)
+    print(f'  [원문 기준 + 개역성경 괄호 대조 서버 반영 완료] {uploaded_cnt}/{len(updated_ks)}절 업데이트', flush=True)
+    save(flag, {'ts': datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime('%Y-%m-%d %H:%M:%S UTC'),
+                'updated_cnt': len(updated_ks), 'uploaded_cnt': uploaded_cnt})
+
 if __name__ == '__main__':
     v3_init_once()
     sync_d1_missing()
     quality_upgrade_v4_once()
+    quality_upgrade_v5_once()
     if 'init_v3' in sys.argv:
         audit_and_trace_once()
         sys.exit(0)

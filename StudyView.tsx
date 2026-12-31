@@ -364,12 +364,14 @@ export function GroundedBody({ ai, prog, titles, noDebates }: { ai: VerseAi; pro
   );
 }
 
-/** 눌러서 펼치는 칸 (▶ 닫힘 · ▼ 열림) */
-function Fold({ title, note, children, open: init = false }: { title: string; note?: string; children: ReactNode; open?: boolean }) {
-  const [open, setOpen] = useState(init);
+/** 눌러서 펼치는 칸 (▶ 닫힘 · ▼ 열림 · isOpen/onToggle 주면 한 번에 하나만 열리게 제어) */
+function Fold({ title, note, children, open: init = false, isOpen, onToggle }: { title: string; note?: string; children: ReactNode; open?: boolean; isOpen?: boolean; onToggle?: () => void }) {
+  const [innerOpen, setInnerOpen] = useState(init);
+  const open = isOpen !== undefined ? isOpen : innerOpen;
+  const toggle = onToggle || (() => setInnerOpen(o => !o));
   return (
     <div className={'fold' + (open ? ' open' : '')}>
-      <button className="fold-btn" onClick={() => setOpen(o => !o)}>
+      <button className="fold-btn" onClick={toggle}>
         <span className="fold-t">{title}</span>{note && <span className="fold-note">{note}</span>}<Chev open={open} />
       </button>
       {open && <div className="fold-body">{children}</div>}
@@ -393,25 +395,30 @@ function QaItem({ x }: { x: GQa }) {
    📍 이 단락의 배경 → 📜 원문 해석 (신약만) → 📚 주석풀이 (⚖️ 해석이 갈리는 곳 → 주석 10가지 바탕 풀이 → ❓ 궁금증 풀이) → 💬 묻기 → 📖 번역 비교
    옛 🔎 더 알아보기(주석가 3명 인용)는 없앰.
    다음 단계에서 맨 위에 📜 원문 해석 · 🙏 말씀 이해하기가 생기면 📚 주석풀이는 아래로 내려가 접힘 */
+type ExplainFoldId = 'xref' | 'mp' | 'orig' | 'otq' | 'tr';
 function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleData; book: number; chapter: number; verses: number[]; kor: string[]; onGo: Go }) {
   void onGo;
   const key = `${book}:${chapter}:${verses.join(',')}`;
   const [origOpen, setOrigOpen] = useState(false);
-  useEffect(() => { setOrigOpen(false); }, [key]);
+  const [openFold, setOpenFold] = useState<ExplainFoldId | null>(null);
+  const toggleFold = (id: ExplainFoldId) => setOpenFold(cur => (cur === id ? null : id));
+  useEffect(() => { setOrigOpen(false); setOpenFold(null); }, [key]);
   return (
     <>
       {/* v2.1.6 🔗 관련 구절 — 해설 맨 위 접힌 칸 (사용자 요청) · 누르면 창으로 (보던 해설 그대로) */}
-      <Fold title="🔗 관련 성경 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로">
+      <Fold title="🔗 관련 성경 구절" note="이 절과 연결된 성경 말씀 · 누르면 창으로" isOpen={openFold === 'xref'} onToggle={() => toggleFold('xref')}>
         <XrefPop data={data} book={book} chapter={chapter} verses={verses} />
       </Fold>
 
       {/* v2.1.21 💡 말씀 풀이 — 미리 만든 카드가 있는 신약 절만 (한 절을 골랐을 때) · 처음엔 닫혀 있음 */}
-      {book >= 39 && verses.length === 1 && <MalsseumPuli book={book} chapter={chapter} verse={verses[0]} />}
+      {book >= 39 && verses.length === 1 && (
+        <MalsseumPuli book={book} chapter={chapter} verse={verses[0]} isOpen={openFold === 'mp'} onToggle={() => toggleFold('mp')} />
+      )}
 
       {/* v2.1.14 📍 이 단락의 배경은 없앰 (사용자 12/20: 지금까지 만든 것 모두 삭제) */}
 
       {/* 📜 원문 해석 (구약 · 신약) — 처음엔 닫혀 있음 · AI 없이 바로 · 원어 AI 해설은 버튼을 누를 때만 */}
-      <Fold title="📜 원문 해석" note={hasGnt(book) ? '헬라어 낱말 · 누르면 사전' : '히브리어 낱말 · 문법 · 뜻'}>
+      <Fold title="📜 원문 해석" note={hasGnt(book) ? '헬라어 낱말 · 누르면 사전' : '히브리어 낱말 · 문법 · 뜻'} isOpen={openFold === 'orig'} onToggle={() => toggleFold('orig')}>
         <OrigBox book={book} chapter={chapter} verses={verses} kor={kor} />
         <div className="ai-foot" style={{ marginTop: 10 }}>
           <button onClick={() => setOrigOpen(true)}>🔍 단어별 분석 · AI 원어 해설 보기</button>
@@ -422,10 +429,10 @@ function ExplainTab({ data, book, chapter, verses, kor, onGo }: { data: BibleDat
       )}
 
       {/* v2.1.2 📕 구약 인용 (신약 절) · 신약에서 인용 (구약 절) — BSB 각주 · AI 없이 · 인터넷 없이 */}
-      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} />
+      <OtQuotes data={data} book={book} chapter={chapter} verses={verses} isOpen={openFold === 'otq'} onToggle={() => toggleFold('otq')} />
 
       {/* 📖 번역 비교 */}
-      <Fold title="📖 번역 비교" note="새번역 · BSB · KJV">
+      <Fold title="📖 번역 비교" note="새번역 · BSB · KJV" isOpen={openFold === 'tr'} onToggle={() => toggleFold('tr')}>
         <div className="orig-kor">
           <TrRow name="개역개정" verses={verses} texts={kor} cp={{ data, book, chapter }} />
           <TrCompare book={book} chapter={chapter} verses={verses} />
@@ -461,12 +468,12 @@ function MpSent({ x, cls }: { x: MpLine; cls?: string }) {
     </div>
   );
 }
-function MalsseumPuli({ book, chapter, verse }: { book: number; chapter: number; verse: number }) {
+function MalsseumPuli({ book, chapter, verse, isOpen, onToggle }: { book: number; chapter: number; verse: number; isOpen?: boolean; onToggle?: () => void }) {
   const c = useMp(book, chapter, verse);
   if (!c || !(c.parts?.length || c.sum?.length)) return null;
   const deb = (c.deb || []).filter(d => d.views?.length >= 2);
   return (
-    <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만">
+    <Fold title="💡 말씀 풀이" note="쉽게 · 근거 있는 문장만" isOpen={isOpen} onToggle={onToggle}>
       <div className="mp">
         {!!c.sum?.length && <><div className="mp-h">말씀의 깊은 이해</div>{c.sum.map((x, i) => <MpSent key={i} x={x} />)}</>}
         {!!c.parts?.length && <div className="mp-h">토막으로 읽기</div>}
@@ -599,7 +606,7 @@ function otqRev() {
   }
   return OTQ_REV;
 }
-function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: number; chapter: number; verses: number[] }) {
+function OtQuotes({ data, book, chapter, verses, isOpen, onToggle }: { data: BibleData; book: number; chapter: number; verses: number[]; isOpen?: boolean; onToggle?: () => void }) {
   const nt = book >= 39;
   type Row = { key: string; label: string; kind: number; text: string; go: PopRef; from?: number };
   const [pop, setPop] = useState<PopRef | null>(null);
@@ -631,7 +638,7 @@ function OtQuotes({ data, book, chapter, verses }: { data: BibleData; book: numb
   if (!rows.length) return null;
   rows.sort((p, q) => p.kind - q.kind);
   return (
-    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 창으로' : '이 말씀을 가져온 신약 · 누르면 창으로'} open>
+    <Fold title={nt ? '📕 구약 인용' : '📕 신약에서 인용'} note={nt ? '이 말씀이 가져온 구약 · 누르면 창으로' : '이 말씀을 가져온 신약 · 누르면 창으로'} open isOpen={isOpen} onToggle={onToggle}>
       <div className="otq">
         {rows.map(r => (
           <div key={r.key} className="otq-row">

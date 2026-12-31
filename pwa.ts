@@ -126,6 +126,11 @@ export function updatedNotice(): { version: string; items: [string, string[]][] 
 export function markUpdatedSeen() { showUpdated = false; try { localStorage.setItem('sk-ver-seen', BUILD_TIME); } catch { /* 무시 */ } }
 
 export const CHANGELOG: [string, string[]][] = [
+  ['2.1.24', [
+    '💡 말씀 풀이: 마태복음 1장부터 모든 구절의 해설을 헬라어 원문·직역 기준으로 통일하고, 개역성경과 번역이 다른 모든 어휘·표현에 (괄호 안 원문↔개역성경 차이 설명)을 병기',
+    '📜 원문 해석: 구약·신약 전체(C 등급 포함 모든 구절)에서 원문 해석 및 AI 원어 해설 개방',
+    '구절 해설 화면: "🔗 관련 성경 구절", "💡 말씀 풀이", "📜 원문 해석", "📕 구약 인용", "📖 번역 비교" 중 하나를 열면 다른 열려 있던 항목은 자동으로 닫히도록 개선',
+  ]],
   ['2.1.23', [
     '💡 말씀 풀이: 본문 직역 원칙에 맞춰 해설 용어를 "침례 · 침례자 요한"으로 통일하고 원문·직역 중심으로 해설 품질 강화',
     '💡 말씀 풀이: 네 칸(말씀의 깊은 이해 · 토막으로 읽기 · 당시 배경 · 앞뒤 흐름) 빈 칸 방지 및 쉬운 풀이 품질 기준 강화',

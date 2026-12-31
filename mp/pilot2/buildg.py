@@ -57,8 +57,11 @@ def build_group(b, c, vs):
             lines.append(cl); ctx_lines.append(cl)
     for v in vs:
         gw = greek(b, c, v)
+        kor_v = kv(v)
         lines.append(f'\n== {c}:{v} ==\n헬라어: ' + ' '.join(w['w'] for w in gw))
         lines.append(f'직역({c}:{v} · 토막은 여기서 글자 그대로): {(L.get(str(v)) or {}).get("lit", "")}')
+        if kor_v:
+            lines.append(f'개역성경({c}:{v} · 원문과 번역이 다를 때 괄호 안 대조 설명에만 참조): {kor_v}')
         w_items = []
         for w in gw:
             kd_s = f"({w['kd']})" if w.get('kd') else ''
@@ -203,9 +206,13 @@ def build_group(b, c, vs):
     bon_parts = []
     for x in bon_vs:
         lx = (L.get(str(x)) or {}).get('lit', '')
+        kx = kv(x)
         if not lx: continue
         bon_parts.append(f'{c}:{x} 직역: {lx}')
         bon_parts.append(lx.strip())
+        if kx:
+            bon_parts.append(f'{c}:{x} 개역성경: {kx}')
+            bon_parts.append(kx.strip())
     if htxt: bon_parts.append(htxt)
     bon_parts.extend(ctx_lines)
     check['본문'] = {'name': '본문 직역·문맥', 'text': '\n'.join(bon_parts), 'kind': 'text'}

@@ -6,8 +6,16 @@ P2 = os.path.expanduser('~/_t/pilot2')
 STRONG = {'comm', 'lex', 'text', 'uw', 'open', 'tr'}
 
 def fix_habit_ko(s):
-    if not isinstance(s, str) or '세례' not in s: return s if isinstance(s, str) else ''
-    return s.replace('세례 요한', '침례자 요한').replace('세례요한', '침례자 요한').replace('세례자 요한', '침례자 요한').replace('세례', '침례')
+    if not isinstance(s, str) or not s: return ''
+    s = re.sub(r'(\([^)]*?)개역(?:개정|한글)([^)]*\))', r'\1개역성경\2', s)
+    if '세례' not in s: return s
+    parens = []
+    def _save(m):
+        parens.append(m.group(0))
+        return f'\x00P{len(parens)-1}\x00'
+    t = re.sub(r'\([^)]*개역[^)]*\)', _save, s)
+    t = t.replace('세례 요한', '침례자 요한').replace('세례요한', '침례자 요한').replace('세례자 요한', '침례자 요한').replace('세례', '침례')
+    return re.sub(r'\x00P(\d+)\x00', lambda m: parens[int(m.group(1))], t)
 
 def src_ok(srcs, meta):
     why, qtext = [], ''
@@ -18,7 +26,7 @@ def src_ok(srcs, meta):
         min_l = 3 if sid == '본문' else 6
         if len(norm(q)) < min_l: why.append(f'{sid} 인용이 너무 짧음'); continue
         ct = norm(c['text'])
-        segs = [norm(re.sub(r'^(?:개역개정|새번역|쉬운성경|본문|문단\s*제목)?\s*\d*[:장]?\d*절?\s*(?:직역|제목|개역개정)?\s*:', '', sg.strip())) for sg in re.split(r'\.{2,}|…|\||/', q)]
+        segs = [norm(re.sub(r'^(?:개역성경|개역개정|새번역|쉬운성경|본문|문단\s*제목)?\s*\d*[:장]?\d*절?\s*(?:직역|제목|개역성경|개역개정)?\s*:', '', sg.strip())) for sg in re.split(r'\.{2,}|…|\||/', q)]
         segs = [sg for sg in segs if len(sg) >= (3 if sid == '본문' else 4)]
         if not segs or not all(sg in ct for sg in segs): why.append(f'{sid} 인용이 자료에 없음: {q[:50]}')
         qtext += ' ' + q
