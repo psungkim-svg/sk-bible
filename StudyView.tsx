@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BibleData } from './bible';
 import { goTo, openInNewTab } from './store';
 import { copyOther, copyVerses, rangeVs } from './copyv';
@@ -369,9 +369,22 @@ function Fold({ title, note, children, open: init = false, isOpen, onToggle }: {
   const [innerOpen, setInnerOpen] = useState(init);
   const open = isOpen !== undefined ? isOpen : innerOpen;
   const toggle = onToggle || (() => setInnerOpen(o => !o));
+  // 위에 열려 있던 칸이 닫히며 화면이 당겨져도, 방금 누른 제목은 누른 자리에 그대로 있게 함
+  const btn = useRef<HTMLButtonElement>(null);
+  const tapY = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = btn.current, y = tapY.current;
+    tapY.current = null;
+    if (!el || y === null) return;
+    const moved = el.getBoundingClientRect().top - y;
+    if (Math.abs(moved) < 1) return;
+    let box = el.parentElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    (box || document.scrollingElement)?.scrollBy({ top: moved, behavior: 'instant' });
+  }, [open]);
   return (
     <div className={'fold' + (open ? ' open' : '')}>
-      <button className="fold-btn" onClick={toggle}>
+      <button ref={btn} className="fold-btn" aria-expanded={open} onClick={() => { tapY.current = btn.current?.getBoundingClientRect().top ?? null; toggle(); }}>
         <span className="fold-t">{title}</span>{note && <span className="fold-note">{note}</span>}<Chev open={open} />
       </button>
       {open && <div className="fold-body">{children}</div>}
