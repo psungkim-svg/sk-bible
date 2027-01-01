@@ -345,15 +345,28 @@ def jrun_j2_multi(verse_tuples):
             all_ok = False; break
     return all_ok
 
+_LIT_MAP_CACHE = {}
+def _get_lit_str(b, c, v, cd):
+    if (b, c) not in _LIT_MAP_CACHE:
+        try:
+            _LIT_MAP_CACHE[(b, c)] = G.lits(b, c) or {}
+        except Exception:
+            _LIT_MAP_CACHE[(b, c)] = {}
+    lm = _LIT_MAP_CACHE[(b, c)]
+    ent = lm.get(str(v)) or lm.get(v)
+    if isinstance(ent, dict) and ent.get('lit'):
+        return ent['lit']
+    if isinstance(ent, str) and ent:
+        return ent
+    return ' '.join((p.get('lit') or '').strip() for p in (cd.get('parts') or []))
+
 def fix_card_habit_ko(cd, b=None, c=None, v=None):
     if not isinstance(cd, dict): return False
     changed = False
     if b is not None and c is not None and v is not None:
         try:
             kor = KB[b][c - 1][v - 1]
-            lit_map = getlit(b, c) or {}
-            lit = lit_map.get(v) or lit_map.get(str(v)) or ' '.join((p.get('lit') or '').strip() for p in (cd.get('parts') or []))
-            if isinstance(lit, dict): lit = lit.get('lit', '')
+            lit = _get_lit_str(b, c, v, cd)
             ucd = OKO.transform_card(cd, b, c, v, kor, str(lit or ''))
             if ucd != cd:
                 cd.clear(); cd.update(ucd); changed = True
@@ -1223,7 +1236,7 @@ def quality_upgrade_v4_once():
                 'serye_fixed': serye_fixed, 'p1_cnt': len(p1_list), 'p2_cnt': len(p2_list), 'ok_4sec_cnt': ok_4sec_cnt, 'cleaned_q': cleaned_q, 'kept_q': kept_q})
 
 def quality_upgrade_v5_once():
-    flag = f'{P2}/cache/quality_v5_done.json'
+    flag = f'{P2}/cache/quality_v5b_done.json'
     if os.path.exists(flag): return
     print('=== [품질 개편 v5] 마태복음 1:1부터 전 구절 헬라어 원문 기준 통일 및 (개역성경 번역 차이) 괄호 병기 일괄 반영 ===', flush=True)
     sent = set(sent_set())
